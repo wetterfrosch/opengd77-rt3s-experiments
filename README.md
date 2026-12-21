@@ -662,6 +662,47 @@ messages; the setting survives a power cycle. The decoders and the parser
 are hardware independent and have host tests
 (`make -C MDUV380_firmware/tests/aprs_rx`).
 
+### APRS digipeater — *Options → APRS → Digi mode …* *(untested)*
+
+The radio relays APRS frames heard on the current FM simplex channel
+(new-N paradigm). The modes build on each other:
+
+| Digi mode | Relays |
+|---|---|
+| *Off* (default) | nothing |
+| *Own call* | frames whose next hop is the digi call (radio name + digi SSID) or the alias |
+| *Fill-in* | as above + `WIDE1-1` |
+| *Wide* | as above + `WIDEn-N` up to *Digi max* (`WIDE1-1` or `WIDE2-2`) |
+
+A relayed frame always carries the digi call marked as used
+(`SP7ABC-9>APRS,DL1XYZ-1*,WIDE2-1`; `WIDE2-2` becomes `DL1XYZ-1*,WIDE2-1`,
+`WIDE2-1` becomes `DL1XYZ-1*,WIDE2*`). Never relayed: own frames (any SSID),
+frames that already went through this digi, duplicates within 30 s (source,
+destination and text, the path is ignored), `WIDEn-N` above *Digi max*,
+frames with 8 hops already, truncated or longer than 195 bytes.
+
+* *Digi call*: SSID of the digi (default `-1`); the callsign is the radio name.
+* *Digi alias*: optional extra name the digi answers to (e.g. `EMCOM` for an
+  exercise), `GREEN` edits it, empty = none.
+* *Digi power*: TX power of the relays (default 1 W, *Channel*: the channel power).
+* *Digi rate*: at most this many relays a minute (1–30, default 6, `SK2`: steps of 5);
+  more are dropped.
+
+The relay goes out on the frequency it was heard on, silently, after the
+usual busy-channel wait; a relay that cannot go out within 5 s is dropped.
+DMR channels, split / repeater channels and RX-only channels do not relay
+(`DIGI: FM simplex only`). While a mode other than *Off* is set the receiver
+runs as in the background mode, also after a power cycle; it pauses while
+SSTV or another screen has the audio. The EMCOM main screen shows `DIGI` with
+the number of relays in place of `APRS`, the classic header a bold `D` in
+place of `a`, the APRS RX screen a `DG` chip; in the frame list relayed
+frames are marked `DIGI`, dropped ones `dg-`. Each relay goes to the event
+log (`DIGI SP7ABC-9`). The settings are kept in the SPI flash (field data,
+offset `0xE00`). The rewrite, duplicate filter and rate limit have host tests
+(`tests/aprs_rx/test_digi.c`).
+
+Check your licence conditions before leaving an automatic relay unattended.
+
 ### Satellites — *main menu → Satellite*
 
 Pass predictions from the TLEs in the codeplug (CPS), Doppler corrected RX /

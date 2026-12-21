@@ -45,6 +45,7 @@
 #include "functions/aprsText.h"
 #include "functions/fieldData.h"
 #include "functions/sound.h"
+#include "functions/aprsRx.h"
 
 extern uint16_t initialIntervalsInSecs[];
 
@@ -148,8 +149,21 @@ enum
 	OPTIONS_MENU_APRS_REPLIES,  // Fork: canned message texts, in the SPI flash
 #endif
 	OPTIONS_MENU_APRS_GLOBAL_CONFIG,
+#if defined(HAS_APRS_DIGI)
+	// Fork: digipeater, after the other items so that stored quickkeys keep their entry
+	OPTIONS_MENU_APRS_DIGI_MODE,
+	OPTIONS_MENU_APRS_DIGI_SSID,
+	OPTIONS_MENU_APRS_DIGI_ALIAS,
+	OPTIONS_MENU_APRS_DIGI_MAX_N,
+	OPTIONS_MENU_APRS_DIGI_POWER,
+	OPTIONS_MENU_APRS_DIGI_RATE,
+#endif
 	NUM_APRS_MENU_ITEMS
 };
+
+#if defined(HAS_APRS_DIGI)
+static aprsDigiSettings_t digiCopy; // edited here, saved with the other APRS options (GREEN)
+#endif
 
 #if defined(HAS_FIELD_TOOLS)
 // Fork: editing the APRS texts on the radio. The state lives in the field tools CCM
@@ -159,7 +173,8 @@ typedef enum
 	TEXT_MODE_NONE = 0,
 	TEXT_MODE_COMMENT,      // editing the beacon comment
 	TEXT_MODE_REPLY_LIST,   // list of the canned replies
-	TEXT_MODE_REPLY_EDIT    // editing one of them
+	TEXT_MODE_REPLY_EDIT,   // editing one of them
+	TEXT_MODE_DIGI_ALIAS    // editing the digipeater alias
 } textMode_t;
 
 typedef struct
@@ -187,6 +202,13 @@ static void textModeDraw(void)
 		uiTextEditDraw(currentLanguage->aprs_comment, NULL);
 		return;
 	}
+#if defined(HAS_APRS_DIGI)
+	else if (textEdit.mode == TEXT_MODE_DIGI_ALIAS)
+	{
+		uiTextEditDraw("Digi alias", "A-Z 0-9");
+		return;
+	}
+#endif
 	else if (textEdit.mode == TEXT_MODE_REPLY_EDIT)
 	{
 		char label[SCREEN_LINE_BUFFER_SIZE];
@@ -278,6 +300,14 @@ static bool textModeOpen(void)
 			textEdit.slot = 0;
 			break;
 
+#if defined(HAS_APRS_DIGI)
+		case OPTIONS_MENU_APRS_DIGI_ALIAS:
+			snprintf(textEdit.text, (APRS_DIGI_ALIAS_LEN + 1), "%s", digiCopy.alias);
+			textEdit.mode = TEXT_MODE_DIGI_ALIAS;
+			uiTextEditStart(textEdit.text, APRS_DIGI_ALIAS_LEN, true); // A-Z 0-9 (upper case)
+			break;
+#endif
+
 		default:
 			return false;
 	}
@@ -347,6 +377,22 @@ static void textModeHandleEvent(uiEvent_t *ev)
 					ok = (((textEdit.text[0] == 0) || aprsTextIsValid(textEdit.text, APRS_COMMENT_MAX_LEN)) &&
 							aprsBeaconingCommentSet(textEdit.text));
 				}
+#if defined(HAS_APRS_DIGI)
+				else if (textEdit.mode == TEXT_MODE_DIGI_ALIAS)
+				{
+					// empty: no alias. Saved with the other options (GREEN in the menu)
+					ok = aprsDigiCallIsValid(textEdit.text, true);
+					if (ok)
+					{
+						memset(digiCopy.alias, 0, sizeof(digiCopy.alias));
+						for (uint32_t i = 0U; (i < APRS_DIGI_ALIAS_LEN) && textEdit.text[i]; i++)
+						{
+							char c = textEdit.text[i];
+							digiCopy.alias[i] = (((c >= 'a') && (c <= 'z')) ? (char)(c - ('a' - 'A')) : c);
+						}
+					}
+				}
+#endif
 				else
 				{
 					// empty: back to the default text
@@ -360,7 +406,8 @@ static void textModeHandleEvent(uiEvent_t *ev)
 				if (ok == false)
 				{
 					soundSetMelody(MELODY_ERROR_BEEP);
-					uiTextEditStart(textEdit.text, ((textEdit.mode == TEXT_MODE_COMMENT) ? APRS_COMMENT_MAX_LEN : APRS_TEXT_MSG_MAX), false);
+					uiTextEditStart(textEdit.text, ((textEdit.mode == TEXT_MODE_COMMENT) ? APRS_COMMENT_MAX_LEN :
+							((textEdit.mode == TEXT_MODE_DIGI_ALIAS) ? APRS_DIGI_ALIAS_LEN : APRS_TEXT_MSG_MAX)), (textEdit.mode == TEXT_MODE_DIGI_ALIAS));
 					textModeDraw();
 					break;
 				}
@@ -421,6 +468,9 @@ menuStatus_t menuAPRSOptions(uiEvent_t *ev, bool isFirstRun)
 		{
 			// Store original APRS settings, used on cancel event.
 			aprsBeaconingGetSettings(&aprsSettingsCopy);
+#if defined(HAS_APRS_DIGI)
+			aprsRxDigiGetSettings(&digiCopy);
+#endif
 		}
 
 		voicePromptsInit();
@@ -630,6 +680,67 @@ static void updateScreen(bool isFirstRun)
 					break;
 #endif
 
+#if defined(HAS_APRS_DIGI)
+				case OPTIONS_MENU_APRS_DIGI_MODE:
+					leftSide = "Digi mode";
+					snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%s", aprsDigiModeName(digiCopy.mode));
+					break;
+
+				case OPTIONS_MENU_APRS_DIGI_SSID:
+					{
+						char call[17];
+
+						leftSide = "Digi call";
+						codeplugGetRadioName(call);
+						call[6] = 0;
+						for (char *c = call; *c; c++)
+						{
+							if (*c == ' ')
+							{
+								*c = 0;
+								break;
+							}
+						}
+						if (digiCopy.ssid != 0U)
+						{
+							snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%s-%u", call, (unsigned)digiCopy.ssid);
+						}
+						else
+						{
+							snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%s", call);
+						}
+					}
+					break;
+
+				case OPTIONS_MENU_APRS_DIGI_ALIAS:
+					leftSide = "Digi alias";
+					snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%s", ((digiCopy.alias[0] != 0) ? digiCopy.alias : "none"));
+					break;
+
+				case OPTIONS_MENU_APRS_DIGI_MAX_N:
+					leftSide = "Digi max";
+					snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "WIDE%u-%u", (unsigned)digiCopy.maxN, (unsigned)digiCopy.maxN);
+					break;
+
+				case OPTIONS_MENU_APRS_DIGI_POWER:
+					leftSide = "Digi power";
+					if (digiCopy.power == 0U)
+					{
+						snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "Channel");
+					}
+					else
+					{
+						uint8_t powerIndex = (digiCopy.power - 1U);
+						snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%s%s", getPowerLevel(powerIndex), getPowerLevelUnit(powerIndex));
+					}
+					break;
+
+				case OPTIONS_MENU_APRS_DIGI_RATE:
+					leftSide = "Digi rate";
+					snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%u/min", (unsigned)digiCopy.ratePerMin);
+					break;
+#endif
+
 				case OPTIONS_MENU_APRS_GLOBAL_CONFIG:
 					leftSide = currentLanguage->aprs_global;
 					if (aprsSettingsCopy.globalConfigIndex == 0U)
@@ -694,6 +805,13 @@ static void updateScreen(bool isFirstRun)
 				{
 					if (!wasPlaying || (menuDataGlobal.newOptionSelected || (menuDataGlobal.menuOptionsTimeout > 0)))
 					{
+#if defined(HAS_APRS_DIGI)
+						if ((mNum >= OPTIONS_MENU_APRS_DIGI_MODE) && (mNum <= OPTIONS_MENU_APRS_DIGI_RATE))
+						{
+							voicePromptsAppendString(leftSide); // not a language string: spelled
+						}
+						else
+#endif
 						// Use the recorded APRS prompt for the Global label.
 						voicePromptsAppendLanguageString((mNum == OPTIONS_MENU_APRS_GLOBAL_CONFIG) ? currentLanguage->APRS : leftSide);
 					}
@@ -876,6 +994,36 @@ static void handleEvent(uiEvent_t *ev)
 					}
 					break;
 
+#if defined(HAS_APRS_DIGI)
+				case OPTIONS_MENU_APRS_DIGI_MODE:
+					if (digiCopy.mode < APRS_DIGI_MODE_MAX)
+					{
+						digiCopy.mode++;
+					}
+					break;
+				case OPTIONS_MENU_APRS_DIGI_SSID:
+					if (digiCopy.ssid < 15U)
+					{
+						digiCopy.ssid++;
+					}
+					break;
+				case OPTIONS_MENU_APRS_DIGI_MAX_N:
+					if (digiCopy.maxN < APRS_DIGI_MAX_N_MAX)
+					{
+						digiCopy.maxN++;
+					}
+					break;
+				case OPTIONS_MENU_APRS_DIGI_POWER:
+					if (digiCopy.power < (MAX_POWER_SETTING_NUM + CODEPLUG_MIN_PER_CHANNEL_POWER))
+					{
+						digiCopy.power++;
+					}
+					break;
+				case OPTIONS_MENU_APRS_DIGI_RATE:
+					digiCopy.ratePerMin = getIncValue(ev, digiCopy.ratePerMin, 5, APRS_DIGI_RATE_MAX);
+					break;
+#endif
+
 				case OPTIONS_MENU_APRS_POWER:
 					if (aprsSettingsCopy.power < (MAX_POWER_SETTING_NUM + CODEPLUG_MIN_PER_CHANNEL_POWER))
 					{
@@ -978,6 +1126,36 @@ static void handleEvent(uiEvent_t *ev)
 						aprsSettingsCopy.mode--;
 					}
 					break;
+
+#if defined(HAS_APRS_DIGI)
+				case OPTIONS_MENU_APRS_DIGI_MODE:
+					if (digiCopy.mode > APRS_DIGI_MODE_OFF)
+					{
+						digiCopy.mode--;
+					}
+					break;
+				case OPTIONS_MENU_APRS_DIGI_SSID:
+					if (digiCopy.ssid > 0U)
+					{
+						digiCopy.ssid--;
+					}
+					break;
+				case OPTIONS_MENU_APRS_DIGI_MAX_N:
+					if (digiCopy.maxN > APRS_DIGI_MAX_N_MIN)
+					{
+						digiCopy.maxN--;
+					}
+					break;
+				case OPTIONS_MENU_APRS_DIGI_POWER:
+					if (digiCopy.power > 0U)
+					{
+						digiCopy.power--;
+					}
+					break;
+				case OPTIONS_MENU_APRS_DIGI_RATE:
+					digiCopy.ratePerMin = getDecValue(ev, digiCopy.ratePerMin, 5, APRS_DIGI_RATE_MIN);
+					break;
+#endif
 
 				case OPTIONS_MENU_APRS_POWER:
 					if (aprsSettingsCopy.power > 0U)
@@ -1111,6 +1289,9 @@ static bool applySettings(void)
 	}
 
 	aprsBeaconingSetSettings(&aprsSettingsCopy);
+#if defined(HAS_APRS_DIGI)
+	aprsRxDigiSetSettings(&digiCopy); // no flash write when unchanged
+#endif
 	settingsSaveIfNeeded(true);
 	return true;
 }

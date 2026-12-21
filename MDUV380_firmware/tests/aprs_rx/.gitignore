@@ -7,3 +7,4 @@ test_stqc
 test_schedule
 test_dmr_sms
 test_emcom_distance
+test_digi

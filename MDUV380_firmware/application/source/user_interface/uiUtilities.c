@@ -2152,16 +2152,21 @@ void uiUtilityRenderHeader(bool isVFODualWatchScanning, bool isVFOSweepScanning,
 	}
 
 	// APRS flag
-	if ((isVFOSweepScanning == false) && hasAprsConfig &&
+#if defined(HAS_APRS_DIGI)
+	bool digiOn = aprsRxDigiIsActive(); // Fork: "D" instead of "a" while the digipeater is on
+#else
+	const bool digiOn = false;
+#endif
+	if ((isVFOSweepScanning == false) && (hasAprsConfig || digiOn) &&
 			((isVFODualWatchScanning == false) || aprsBeaconingUsesGlobalConfiguration()))
 	{
 		bool aprsSuspended = false;
 		themeItem_t fgItem, bgItem;
 
-		strcpy(buffer, "a");
+		strcpy(buffer, (digiOn ? "D" : "a"));
 
 #if ! defined(PLATFORM_GD77S)
-		if ((aprsBeaconingGetMode() == APRS_BEACONING_MODE_OFF) || aprsBeaconingIsSuspended())
+		if ((digiOn == false) && ((aprsBeaconingGetMode() == APRS_BEACONING_MODE_OFF) || aprsBeaconingIsSuspended()))
 		{
 			aprsSuspended = true;
 		}

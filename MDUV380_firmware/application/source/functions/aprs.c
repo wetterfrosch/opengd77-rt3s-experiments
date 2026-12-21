@@ -298,6 +298,7 @@ static uint8_t channelMessageConfigIndex;
 static bool channelMessageConfigValid;
 
 volatile aprsSendProgress_t aprsTxProgress = APRS_TX_IDLE; // used in the ISR
+static int16_t digiSavedPowerLevel = -1; // Fork: channel power level to restore after a digipeated frame
 
 
 static bool aprsBeaconingStateEnabled(aprsBeaconingStates_t s);
@@ -306,6 +307,11 @@ static void enqueueCharNrzi(AX25Encoder_t *encoderData, uint8_t data, bool useBi
 
 static void enqueueBit(AX25Encoder_t *encoderData, bool data)
 {
+	if ((encoderData->packetBufferBitPosition / 8U) >= AX25_PACKET_BUFFER_SIZE)
+	{
+		return; // Fork: never write past the buffer (the frame is cut, its FCS fails)
+	}
+
 	if (data)
 	{
 		encoderData->packetBuffer[encoderData->packetBufferBitPosition / 8U] |= 0x01 << (encoderData->packetBufferBitPosition % 8U);
@@ -767,44 +773,18 @@ static void enqueuePositionPayload(const CodeplugAPRSConfig_t *config, const apr
 	enqueuePayload(&encoderData, config, latStr, lonStr, (courseAndSpeed ? courseSpeedStr : NULL), channelSettings, fromSatScreen);
 }
 
-static void aprsSendPacket(const CodeplugAPRSConfig_t *config, const aprsChannelSettingsInUse_t *channelSettings, bool fromSatScreen, const char *info)
+// Starts the AFSK bit stream of the frame in encoderData (flags, frame, FCS, flags already queued).
+static void aprsStartBitStream(bool baudIs300, bool silently)
 {
-#if ! defined(PLATFORM_MD9600)
-	bool beaconingSilently = ((config->flags & CODEPLUG_APRS_CONFIG_FLAG_BEACONING_SILENTLY) != 0);
+#if defined(PLATFORM_MD9600)
+	UNUSED_PARAMETER(silently);
 #endif
-
-	encoderData.bitStuffingCounter = 0;
-	encoderData.currentBitNRZI = false;
-	memset(encoderData.packetBuffer, 0, AX25_PACKET_BUFFER_SIZE);
-	encoderData.packetBufferBitPosition = 0;
-
-	codeplugGetRadioName(myCall);
-	myCall[6] = 0; //truncate to 6 chars max
-
-	enqueueFlagOfLength(&encoderData, 16U);
-	encoderData.crc = 0xFFFF; // CRC starts after the preamble.
-	enqueueHeader(&encoderData, config);
-	if (info != NULL)
-	{
-		enqueueString(&encoderData, info);
-	}
-	else
-	{
-		enqueuePositionPayload(config, channelSettings, fromSatScreen);
-	}
-	enqueueCRC(&encoderData);
-	enqueueFlagOfLength(&encoderData, 3U);
-
 	lenBytes = encoderData.packetBufferBitPosition / 8;
 	bytePos = 0;
 	bitPos = 0;
 	lastTone = 0xFFFFFFFF;
 
-#if defined(PLATFORM_MD9600)
-	encoderData.baudIs300 = false;
-#else // PLATFORM_MD9600
-	encoderData.baudIs300 = ((config->flags & CODEPLUG_APRS_CONFIG_FLAG_300_BAUDS) != 0);
-#endif // PLATFORM_MD9600
+	encoderData.baudIs300 = baudIs300;
 
 #if defined(CPU_MK22FN512VLL12)
 	ftm_config_t ftmInfo;
@@ -816,7 +796,7 @@ static void aprsSendPacket(const CodeplugAPRSConfig_t *config, const aprsChannel
 
 	GPIO_PinWrite(GPIO_RX_audio_mux, Pin_RX_audio_mux, 1);
 
-	if (beaconingSilently)
+	if (silently)
 	{
 		audioAmpDisable(AUDIO_AMP_CHANNEL_RF);
 	}
@@ -880,7 +860,7 @@ static void aprsSendPacket(const CodeplugAPRSConfig_t *config, const aprsChannel
 		radioWriteReg2byte(0x44, 0x06, volume);
 		HAL_GPIO_WritePin(RX_AUDIO_MUX_GPIO_Port, RX_AUDIO_MUX_Pin, GPIO_PIN_RESET);
 
-		if (beaconingSilently)
+		if (silently)
 		{
 			audioAmpDisable(AUDIO_AMP_CHANNEL_RF);
 		}
@@ -894,6 +874,41 @@ static void aprsSendPacket(const CodeplugAPRSConfig_t *config, const aprsChannel
 	aprsTxProgress = APRS_TX_IN_PROGRESS;
 	HAL_TIM_Base_Start_IT(&htim6);
 #endif // CPU_MK22FN512VLL12
+}
+
+static void aprsSendPacket(const CodeplugAPRSConfig_t *config, const aprsChannelSettingsInUse_t *channelSettings, bool fromSatScreen, const char *info)
+{
+#if ! defined(PLATFORM_MD9600)
+	bool beaconingSilently = ((config->flags & CODEPLUG_APRS_CONFIG_FLAG_BEACONING_SILENTLY) != 0);
+#endif
+
+	encoderData.bitStuffingCounter = 0;
+	encoderData.currentBitNRZI = false;
+	memset(encoderData.packetBuffer, 0, AX25_PACKET_BUFFER_SIZE);
+	encoderData.packetBufferBitPosition = 0;
+
+	codeplugGetRadioName(myCall);
+	myCall[6] = 0; //truncate to 6 chars max
+
+	enqueueFlagOfLength(&encoderData, 16U);
+	encoderData.crc = 0xFFFF; // CRC starts after the preamble.
+	enqueueHeader(&encoderData, config);
+	if (info != NULL)
+	{
+		enqueueString(&encoderData, info);
+	}
+	else
+	{
+		enqueuePositionPayload(config, channelSettings, fromSatScreen);
+	}
+	enqueueCRC(&encoderData);
+	enqueueFlagOfLength(&encoderData, 3U);
+
+#if defined(PLATFORM_MD9600)
+	aprsStartBitStream(false, false);
+#else // PLATFORM_MD9600
+	aprsStartBitStream(((config->flags & CODEPLUG_APRS_CONFIG_FLAG_300_BAUDS) != 0), beaconingSilently);
+#endif // PLATFORM_MD9600
 }
 
 void aprsBitStreamSender(void)
@@ -1440,6 +1455,12 @@ static void aprsBeaconingTxStateTick(uiEvent_t *ev)
 
 			aprsBcnData.fixedScheduleBeaconTx = false;
 
+			if (digiSavedPowerLevel >= 0)
+			{
+				trxSetPowerFromLevel((uint8_t)digiSavedPowerLevel);
+				digiSavedPowerLevel = -1;
+			}
+
 			if (aprsBcnData.scanWasActive && uiDataGlobal.Scan.active && (uiDataGlobal.Scan.state == SCAN_STATE_SCANNING))
 			{
 				// Restart the dwell on the restored frequency. Paused scans keep their countdown.
@@ -1603,7 +1624,7 @@ aprsBeaconingMode_t aprsBeaconingGetMode(void)
 	return aprsBcnData.settings.mode;
 }
 
-static void aprsBeaconingRenderTxLabel(bool fromSatScreen)
+static void aprsBeaconingRenderTxLabel(bool fromSatScreen, const char *label)
 {
 	if (uiNotificationIsVisible())
 	{
@@ -1612,7 +1633,7 @@ static void aprsBeaconingRenderTxLabel(bool fromSatScreen)
 #if defined(HAS_EMCOM_UI)
 	if ((fromSatScreen == false) && emcomScreenActive())
 	{
-		emcomDrawTxBanner("APRS Tx");
+		emcomDrawTxBanner(label);
 		displayRender();
 		return;
 	}
@@ -1635,7 +1656,7 @@ static void aprsBeaconingRenderTxLabel(bool fromSatScreen)
 	int16_t bBorder = (fromSatScreen ? -1 : 12);
 	displayFillRect(0, (yPos + tBorder), DISPLAY_SIZE_X, (fontHeight - bBorder), true);
 #endif
-	displayPrintCentered(yPos, "APRS Tx", font);
+	displayPrintCentered(yPos, label, font);
 	displayThemeResetToDefault();
 	displayRender();
 }
@@ -1862,7 +1883,7 @@ bool aprsBeaconingSendBeacon(bool fromSatScreen, bool forcedManualBeaconing)
 	int currentMenu = menuSystemGetCurrentMenuNumber();
 	if (anyManualMode || (currentMenu == UI_CHANNEL_MODE) || (currentMenu == UI_VFO_MODE))
 	{
-		aprsBeaconingRenderTxLabel(fromSatScreen);
+		aprsBeaconingRenderTxLabel(fromSatScreen, "APRS Tx");
 	}
 
 	aprsSendPacket(config, &channelSettings, fromSatScreen, NULL);
@@ -2040,6 +2061,73 @@ aprsInfoTxResult_t aprsSendInfoFrame(const char *info)
 	}
 
 	aprsSendPacket(config, NULL, false, info);
+	return APRS_INFO_TX_SENT;
+}
+
+// Fork: digipeater. Sends an AX.25 frame as it is (no FCS: added here) on the current
+// simplex FM channel, at 'power' (0: the channel power, else level + 1), silently and at
+// 1200 baud. Blocks for the channel-busy wait, like the beacons; the end of the
+// transmission (and the power level restore) is handled by aprsBeaconingTick().
+aprsInfoTxResult_t aprsSendRawFrame(const uint8_t *frame, uint16_t len, uint8_t power)
+{
+	if (aprsBeaconingIsTransmitting() || uiDataGlobal.Scan.active || uiDataGlobal.Scan.toneActive ||
+			aprsRfBusy(false) || (trxGetMode() == RADIO_MODE_NONE))
+	{
+		return APRS_INFO_TX_BUSY;
+	}
+
+	uint32_t rxFrequency = radioDevices[RADIO_DEVICE_PRIMARY].currentRxFrequency;
+	uint32_t txFrequency = radioDevices[RADIO_DEVICE_PRIMARY].currentTxFrequency;
+
+	// Relayed on the frequency it was heard on: FM simplex channels only
+	if ((frame == NULL) || (len < 16U) || (((uint32_t)len * 8U * 6U / 5U) > ((AX25_PACKET_BUFFER_SIZE - 19U - 3U) * 8U)) ||
+			settingsIsOptionBitSet(BIT_TX_INHIBIT) || (trxGetMode() != RADIO_MODE_ANALOG) ||
+			(txFrequency == 0U) || (txFrequency != rxFrequency) ||
+			(trxGetBandFromFrequency(txFrequency) == FREQUENCY_OUT_OF_BAND) ||
+			codeplugChannelGetFlag(currentChannelData, CHANNEL_FLAG_RX_ONLY) ||
+			((nonVolatileSettings.txFreqLimited != BAND_LIMITS_NONE) && (trxCheckFrequencyInAmateurBand(txFrequency) == false)))
+	{
+		return APRS_INFO_TX_NOT_ALLOWED;
+	}
+
+	if (power != 0U)
+	{
+		digiSavedPowerLevel = trxGetPowerLevel();
+		trxSetPowerFromLevel((power - 1U));
+	}
+
+	if (aprsStartIndependentTx(txFrequency, false) == false)
+	{
+		if (digiSavedPowerLevel >= 0)
+		{
+			trxSetPowerFromLevel((uint8_t)digiSavedPowerLevel);
+			digiSavedPowerLevel = -1;
+		}
+		aprsTxProgress = APRS_TX_IDLE;
+		return APRS_INFO_TX_CHANNEL_BUSY;
+	}
+
+	int currentMenu = menuSystemGetCurrentMenuNumber();
+	if ((currentMenu == UI_CHANNEL_MODE) || (currentMenu == UI_VFO_MODE))
+	{
+		aprsBeaconingRenderTxLabel(false, "DIGI Tx");
+	}
+
+	encoderData.bitStuffingCounter = 0;
+	encoderData.currentBitNRZI = false;
+	memset(encoderData.packetBuffer, 0, AX25_PACKET_BUFFER_SIZE);
+	encoderData.packetBufferBitPosition = 0;
+
+	enqueueFlagOfLength(&encoderData, 16U);
+	encoderData.crc = 0xFFFF; // CRC starts after the preamble.
+	for (uint16_t i = 0U; i < len; i++)
+	{
+		enqueueCharNrzi(&encoderData, frame[i], true);
+	}
+	enqueueCRC(&encoderData);
+	enqueueFlagOfLength(&encoderData, 3U);
+
+	aprsStartBitStream(false, true);
 	return APRS_INFO_TX_SENT;
 }
 

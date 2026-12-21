@@ -26,6 +26,8 @@
 #define POCSAG_RICS_ADDRESS   (FIELD_DATA_FLASH_ADDRESS + FIELD_POCSAG_RICS_OFFSET)   // sector 0, after the skeds
 #define POCSAG_FILTER_ADDRESS (FIELD_DATA_FLASH_ADDRESS + FIELD_POCSAG_FILTER_OFFSET) // sector 0, after the RICs
 #define POCSAG_FILTER_MAGIC   0x31464750UL // "PGF1"
+#define DIGI_ADDRESS     (FIELD_DATA_FLASH_ADDRESS + FIELD_APRS_DIGI_OFFSET) // sector 0, after the skeds
+#define DIGI_MAGIC       0x31494744UL // "DGI1"
 
 typedef struct
 {
@@ -76,7 +78,7 @@ _Static_assert(sizeof(fieldSked_t) == 16U, "sked record size");
 _Static_assert((FIELD_SKEDS_OFFSET + (FIELD_SKED_SLOTS * sizeof(fieldSked_t))) <= FIELD_POCSAG_RICS_OFFSET, "skeds overlap the POCSAG RICs");
 _Static_assert(sizeof(pocsagRicRecord_t) == 16U, "POCSAG RIC record size");
 _Static_assert((FIELD_POCSAG_RICS_OFFSET + (POCSAG_RIC_SLOTS * sizeof(pocsagRicRecord_t))) <= FIELD_POCSAG_FILTER_OFFSET, "POCSAG RICs overlap the filter record");
-_Static_assert((FIELD_POCSAG_FILTER_OFFSET + 16U) <= SECTOR_SIZE, "POCSAG filter record does not fit in sector 0");
+_Static_assert((FIELD_POCSAG_FILTER_OFFSET + 16U) <= FIELD_APRS_DIGI_OFFSET, "POCSAG filter record overlaps the digipeater settings");
 
 // Sector 0 is shared (PACE store + APRS replies): read-modify-write of the whole
 // sector through the SPI flash sector buffer, so the other records are kept.
@@ -473,6 +475,51 @@ void fieldCoverageClear(void)
 		store.coverageMagic = COVERAGE_MAGIC;
 		storeWrite(&store);
 	}
+}
+
+// --- APRS digipeater settings ---------------------------------------------------------------
+typedef struct
+{
+	uint32_t           magic;
+	aprsDigiSettings_t settings;
+} digiRecord_t;
+
+_Static_assert((FIELD_APRS_DIGI_OFFSET + sizeof(digiRecord_t)) <= SECTOR_SIZE, "digipeater settings do not fit in sector 0");
+
+void fieldAprsDigiGet(aprsDigiSettings_t *s)
+{
+	digiRecord_t rec;
+
+	SPI_Flash_read(DIGI_ADDRESS, (uint8_t *)&rec, sizeof(rec));
+	if (rec.magic != DIGI_MAGIC)
+	{
+		aprsDigiSettingsDefault(s);
+		return;
+	}
+	*s = rec.settings;
+	aprsDigiSettingsSanitise(s);
+}
+
+void fieldAprsDigiSet(const aprsDigiSettings_t *s)
+{
+	digiRecord_t rec;
+	aprsDigiSettings_t current;
+
+	fieldAprsDigiGet(&current);
+	if (memcmp(&current, s, sizeof(current)) == 0)
+	{
+		SPI_Flash_read(DIGI_ADDRESS, (uint8_t *)&rec, sizeof(rec));
+		if (rec.magic == DIGI_MAGIC)
+		{
+			return; // unchanged: sector 0 is not rewritten
+		}
+	}
+
+	memset(&rec, 0, sizeof(rec));
+	rec.magic = DIGI_MAGIC;
+	rec.settings = *s;
+	aprsDigiSettingsSanitise(&rec.settings);
+	SPI_Flash_write(DIGI_ADDRESS, (uint8_t *)&rec, sizeof(rec));
 }
 
 #endif

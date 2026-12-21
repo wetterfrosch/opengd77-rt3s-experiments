@@ -7,6 +7,7 @@
  *                  0x800 saved waypoints (8 x 24 bytes)
  *                  0x900 comms schedules / skeds (4 x 16 bytes)
  *                  0xA00 POCSAG RICs (8 x 16 bytes), 0xA80 POCSAG filter mode (16 bytes)
+ *                  0xE00 APRS digipeater settings
  *                  Records have their own magic: the rest of sector 0 may still hold old
  *                  GPS log bytes (it is only ever rewritten by read-modify-write), so a slot
  *                  without the magic or out of range reads as empty.
@@ -24,6 +25,7 @@
 #include <stdbool.h>
 #include "functions/skedMath.h"
 #include "functions/pocsagRic.h"
+#include "functions/aprsDigi.h"
 
 #if defined(PLATFORM_MDUV380) || defined(PLATFORM_MD380) || defined(PLATFORM_RT84_DM1701)
 #define HAS_FIELD_TOOLS
@@ -120,6 +122,11 @@ int fieldPocsagRicAdd(uint32_t ric, const char *name, int *existing);
 // Not set (erased flash, no record): POCSAG_FILTER_ALL
 pocsagFilterMode_t fieldPocsagFilterGet(void);
 void fieldPocsagFilterSet(pocsagFilterMode_t mode);
+
+// --- APRS digipeater settings (Options > APRS > Digi ...) ----------------------------------
+#define FIELD_APRS_DIGI_OFFSET     0xE00U  // sector 0, well after the skeds
+void fieldAprsDigiGet(aprsDigiSettings_t *s);        // the defaults when never saved
+void fieldAprsDigiSet(const aprsDigiSettings_t *s);  // no flash write when unchanged
 
 // Scratch RAM (CCM) for the field tool screens: only one of them is open at a time
 #define FIELD_SCRATCH_SIZE         128U
