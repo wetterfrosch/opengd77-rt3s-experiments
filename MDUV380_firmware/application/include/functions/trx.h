@@ -172,6 +172,10 @@ void trxTerminateCheckAnalogSquelch(RadioDevice_t deviceId);
 void trxInvalidateCurrentFrequency(void);
 void trxActivateDMRTx(void);
 void trxFastDMRTx(bool tx);
+#if defined(HAS_SFR_TEST)
+void trxSfrTestFullRx(void);    // Fork: SFR timing test (functions/sfrTest.c)
+void trxSfrTestPrepareTx(void);
+#endif
 
 int trxGetRSSIdBm(RadioDevice_t deviceId);
 int trxGetNoisedBm(RadioDevice_t deviceId);

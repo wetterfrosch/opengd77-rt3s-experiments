@@ -42,6 +42,7 @@
 #include "functions/ticks.h"
 #include "interfaces/gps.h"
 #include "functions/dmrSms.h"
+#include "functions/sfrTest.h"
 #if defined(PLATFORM_MD9600) || defined(PLATFORM_MD380) || defined(PLATFORM_MDUV380) || defined(PLATFORM_RT84_DM1701) || defined(PLATFORM_MD2017)
 #include "hardware/radioHardwareInterface.h"
 #endif
@@ -1555,6 +1556,10 @@ void hrc6000TimeslotInterruptHandler(void)
 		hrc6000RxInterruptHandler();
 	}
 
+#if defined(HAS_SFR_TEST)
+	sfrTestTimeslotIsr(); // Fork: SFR timing test, early TX setup in the idle slot
+#endif
+
 	uint8_t reg0x52;
 	bool reg52Result = (SPI0ReadPageRegByte(0x04, 0x52, &reg0x52) == kStatus_Success);  // Read CACH Register to get the timecode (TS number)
 
@@ -2120,7 +2125,12 @@ static inline void hrc6000RxInterruptHandler(void)
 {
 	if(trxIsTransmittingDMR)					//if we are currently sending DMR then just turn off the RF
 	{
-		trxFastDMRTx(false);
+#if defined(HAS_SFR_TEST)
+		if (sfrTestBurstEnd() == false) // Fork: SFR timing test, full switch to RX instead
+#endif
+		{
+			trxFastDMRTx(false);
+		}
 	}
 	else
 	{
@@ -2131,6 +2141,14 @@ static inline void hrc6000RxInterruptHandler(void)
 
 void hrc6000TxInterruptHandler(void)
 {
+#if defined(HAS_SFR_TEST)
+	if (sfrTestBurstStart()) // Fork: SFR timing test, keys the transmitter itself
+	{
+		trxDMRstartTime = ticksGetMillis();
+		return;
+	}
+#endif
+
 	if(trxIsTransmittingDMR)
 	{
 		trxFastDMRTx(true);							//already transmitting so just use the fast Tx method.

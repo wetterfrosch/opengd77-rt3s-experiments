@@ -59,6 +59,7 @@
 #include "functions/aprsRx.h"
 #include "user_interface/uiEmcom.h"
 #include "functions/eventLog.h"
+#include "functions/sfrTest.h"
 #include "functions/netControl.h"
 #include "functions/sked.h"
 #include "functions/dmrSms.h"
@@ -1477,6 +1478,9 @@ void applicationMainTask(void)
 #endif
 #if defined(HAS_EVENT_LOG)
 		eventLogTick(); // Fork: EMCOM event log (TX, FM RX, DMR calls)
+#endif
+#if defined(HAS_SFR_TEST)
+		sfrTestTick(); // Fork: SFR timing test results -> event log
 #endif
 #if defined(HAS_DMR_SMS)
 		dmrSmsTick(); // Fork: DMR SMS receive (PDU from the HR-C6000 interrupt -> inbox)

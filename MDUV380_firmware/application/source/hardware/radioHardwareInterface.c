@@ -372,6 +372,34 @@ void radioFastTx(bool tx)
 	}
 }
 
+#if defined(HAS_SFR_TEST)
+// Fork: SFR timing test. radioSetTx() for DMR, but PA_EN_1 / PA_EN_2 stay off, so the radio is
+// completely set up to transmit and radioFastTx(true) only has to key the PA.
+void radioSfrTestPrepareTx(uint8_t band)
+{
+	HAL_GPIO_WritePin(PA_EN_1_GPIO_Port, PA_EN_1_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(PA_EN_2_GPIO_Port, PA_EN_2_Pin, GPIO_PIN_RESET);
+
+	//Turn off receiver voltages, as radioSetTx() does.
+	HAL_GPIO_WritePin(R5_V_SW_GPIO_Port, R5_V_SW_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(R5_U_SW_GPIO_Port, R5_U_SW_Pin, GPIO_PIN_RESET);
+
+	HRC6000SetDMR();
+	radioWriteReg2byte(0x30, 0x60, 0xC6); // Digital Tx
+
+	if (band == RADIO_BAND_VHF)
+	{
+		HAL_GPIO_WritePin(PA_SEL_SW_GPIO_Port, PA_SEL_SW_Pin, GPIO_PIN_RESET);
+	}
+	else
+	{
+		HAL_GPIO_WritePin(PA_SEL_SW_GPIO_Port, PA_SEL_SW_Pin, GPIO_PIN_SET);
+	}
+
+	trxIsTransmitting = true;
+}
+#endif
+
 void radioSetRx(uint8_t band)
 {
 	//Turn off the power control circuit
