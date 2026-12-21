@@ -38,6 +38,8 @@
 #include "functions/toneRxDecoders.h"
 #include "functions/ticks.h"
 #include "user_interface/uiEmcom.h"
+#include "functions/rssiHistory.h"
+#include <stdlib.h>
 #if defined(HAS_GPS)
 #include "interfaces/gps.h"
 #endif
@@ -115,6 +117,36 @@ static void foxHuntDrawInfo(void);
 
 #endif
 
+// Signal history graph (fork): the dBm over time below the S-meter (and below the fox-hunt panel).
+//  - newest on the right, one pixel per column; a column shows the min..max of the samples it covers,
+//  - '1' / '3' (or LEFT / RIGHT) shorter / longer time span: ~30 s, 2.5 min, 15 min, 75 min,
+//  - '0' clears it (with fox hunt off; with fox hunt on '0' still resets the max-hold),
+//  - kept when the screen is left and opened again on the same frequency (a gap marks the break).
+#if defined(FOX_HUNT_SUPPORTED)
+#define RSSI_GRAPH_SUPPORTED
+#endif
+
+#if defined(RSSI_GRAPH_SUPPORTED)
+#define GRAPH_DBM_FLOOR          -140             // below S0: a quiet channel reads ~-137 dBm, kept above the axis
+#define GRAPH_DBM_CEIL           -40              // S9+53
+#define GRAPH_Y_POS              FOX_INFO_Y_POS   // Just below the S-meter scale labels
+#define GRAPH_FOX_Y_POS          (FOX_INFO_LINE2_Y_POS + FONT_SIZE_1_HEIGHT + 2) // Below the fox-hunt panel
+#define GRAPH_MIN_HEIGHT         14
+#define GRAPH_X_POS              (barX + 1)       // axis on the S-meter bar start, plot right of it
+#define GRAPH_WIDTH              (DISPLAY_SIZE_X - GRAPH_X_POS) // 150 columns: 30 s / 2m30 / 15 m / 1h15
+#define GRAPH_TIME_GRID_COLUMNS  30               // dotted time line every 30 columns (6 s at the finest scale)
+#define EM_GRAPH_Y_POS           86               // EMCOM style: below the meter scale labels
+#define EM_GRAPH_BOTTOM          (DISPLAY_SIZE_Y - 13) // EMCOM style: above the key bar
+
+static uint8_t graphScale = 0;
+static uint32_t graphFreq = 0;
+static int graphMode = -1;
+
+static void rssiGraphOnEntry(void);
+static void rssiGraphDraw(int16_t y, int16_t h);
+static void rssiGraphChangeScale(int dir);
+#endif
+
 static const int barX = 9;
 DECLARE_SMETER_ARRAY(rssiMeterBar, (DISPLAY_SIZE_X - (barX - 1)));
 
@@ -128,6 +160,9 @@ menuStatus_t menuRSSIScreen(uiEvent_t *ev, bool isFirstRun)
 		menuDataGlobal.numItems = 0;
 #if defined(FOX_HUNT_SUPPORTED)
 		foxHuntReset();
+#endif
+#if defined(RSSI_GRAPH_SUPPORTED)
+		rssiGraphOnEntry();
 #endif
 		displayClearBuf();
 		menuDisplayTitle(currentLanguage->rssi);
@@ -146,6 +181,9 @@ menuStatus_t menuRSSIScreen(uiEvent_t *ev, bool isFirstRun)
 		if((ev->time - m) > RSSI_UPDATE_COUNTER_RELOAD)
 		{
 			m = ev->time;
+#if defined(RSSI_GRAPH_SUPPORTED)
+			rssiHistoryAddSample(trxGetRSSIdBm(RADIO_DEVICE_PRIMARY));
+#endif
 			updateScreen(false, false);
 		}
 
@@ -384,6 +422,20 @@ static void emcomRssiScreen(void)
 			displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
 		}
 		displayPrintCore((DISPLAY_SIZE_X - 3 - (int16_t)(strlen(buf) * 6)), y, buf, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+		y += 10;
+	}
+#endif
+
+#if defined(RSSI_GRAPH_SUPPORTED)
+	{
+		// Under the meter when the RAW / fox lines are off, else under them; left out when they leave too little room.
+		int16_t top = ((y == 90) ? EM_GRAPH_Y_POS : (y + 1));
+		int16_t h = (EM_GRAPH_BOTTOM - top) + 1;
+
+		if (h >= GRAPH_MIN_HEIGHT)
+		{
+			rssiGraphDraw(top, h);
+		}
 	}
 #endif
 
@@ -568,6 +620,14 @@ static void updateScreen(bool forceRedraw, bool isFirstRun)
 	}
 #endif
 
+#if defined(RSSI_GRAPH_SUPPORTED)
+	{
+		int16_t top = (foxHuntEnabled ? GRAPH_FOX_Y_POS : GRAPH_Y_POS);
+
+		rssiGraphDraw(top, (DISPLAY_SIZE_Y - top));
+	}
+#endif
+
 	if (forceRedraw || uiNotificationIsVisible())
 	{
 		displayRender();
@@ -590,7 +650,10 @@ static void updateScreen(bool forceRedraw, bool isFirstRun)
 		{
 			displayRenderRows((yStartValuePos / 8), (yValuePos / 8) + 1);
 			displayRenderRows((yStartBarPos / 8), (yBarPos / 8) + 1);
-#if defined(FOX_HUNT_SUPPORTED)
+#if defined(RSSI_GRAPH_SUPPORTED)
+			// fox-hunt panel and / or graph: everything below the S-meter scale
+			displayRenderRows((FOX_INFO_Y_POS / 8), DISPLAY_NUMBER_OF_ROWS);
+#elif defined(FOX_HUNT_SUPPORTED)
 			if (foxHuntEnabled)
 			{
 				displayRenderRows((FOX_INFO_Y_POS / 8), DISPLAY_NUMBER_OF_ROWS);
@@ -696,6 +759,23 @@ static void handleEvent(uiEvent_t *ev)
 	else if (KEYCHECK_SHORTUP(ev->keys, KEY_0) && foxHuntEnabled && (BUTTONCHECK_DOWN(ev, BUTTON_SK2) == 0))
 	{
 		foxHuntReset();
+		soundSetMelody(MELODY_ACK_BEEP);
+		updateScreen(true, false);
+	}
+#endif
+#if defined(RSSI_GRAPH_SUPPORTED)
+	else if ((KEYCHECK_SHORTUP(ev->keys, KEY_1) || KEYCHECK_PRESS(ev->keys, KEY_LEFT)) && (BUTTONCHECK_DOWN(ev, BUTTON_SK2) == 0))
+	{
+		rssiGraphChangeScale(-1);
+	}
+	else if ((KEYCHECK_SHORTUP(ev->keys, KEY_3) || KEYCHECK_PRESS(ev->keys, KEY_RIGHT)) && (BUTTONCHECK_DOWN(ev, BUTTON_SK2) == 0))
+	{
+		rssiGraphChangeScale(1);
+	}
+	else if (KEYCHECK_SHORTUP(ev->keys, KEY_0) && (BUTTONCHECK_DOWN(ev, BUTTON_SK2) == 0))
+	{
+		// fox hunt off (the branch above takes '0' while it is on)
+		rssiHistoryClear();
 		soundSetMelody(MELODY_ACK_BEEP);
 		updateScreen(true, false);
 	}
@@ -829,4 +909,221 @@ static void foxHuntDrawInfo(void)
 	displayPrintCentered(FOX_INFO_LINE2_Y_POS, buf, FONT_SIZE_1);
 }
 
+#endif
+
+#if defined(RSSI_GRAPH_SUPPORTED)
+// Keeps the history when the screen is opened again on the same frequency and mode, with a gap for the time away.
+static void rssiGraphOnEntry(void)
+{
+	uint32_t freq = currentChannelData->rxFreq;
+	int mode = trxGetMode();
+
+	if ((freq != graphFreq) || (mode != graphMode))
+	{
+		rssiHistoryClear();
+		graphFreq = freq;
+		graphMode = mode;
+	}
+	else
+	{
+		rssiHistoryAddGap();
+	}
+}
+
+static int16_t rssiGraphYPos(int dbm, int16_t y, int16_t h)
+{
+	dbm = CLAMP(dbm, GRAPH_DBM_FLOOR, GRAPH_DBM_CEIL);
+	return (int16_t)((y + (h - 1)) - (((dbm - GRAPH_DBM_FLOOR) * (h - 1)) / (GRAPH_DBM_CEIL - GRAPH_DBM_FLOOR)));
+}
+
+static void rssiGraphDottedHLine(int16_t x, int16_t y, int16_t w, int16_t step)
+{
+	for (int16_t i = 0; i < w; i += step)
+	{
+		displayDrawFastHLine((x + i), y, 1, true);
+	}
+}
+
+// Note: displayDrawFastHLine / displayDrawFastVLine draw the foreground colour with isInverted = true
+// (unlike displayFillRect), as in drawMeterGraticule().
+
+// Graph in the rows y..y+h-1: the S unit labels in the left margin (same as the S-meter bar),
+// the plot from barX to the right edge.
+static void rssiGraphDraw(int16_t y, int16_t h)
+{
+	const int16_t x = GRAPH_X_POS;
+	const int16_t w = GRAPH_WIDTH;
+	char buf[8];
+
+	displayThemeResetToDefault();
+	displayFillRect(0, y, DISPLAY_SIZE_X, h, true);
+
+	if (h < GRAPH_MIN_HEIGHT)
+	{
+		return;
+	}
+
+	// Level grid: S1, S5, S9 dotted with their number on the left, S9+20 and S9+40 sparser
+	{
+		// in label priority order: S9 is kept when the graph is too short for all of them
+		static const struct { int dbm; const char *label; } levels[] =
+		{
+			{ SMETER_S9, "9" }, { SMETER_S5, "5" }, { SMETER_S1, "1" }, { SMETER_S9_20, NULL }, { SMETER_S9_40, NULL }
+		};
+		int16_t labelY[3];
+		int numLabels = 0;
+
+		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
+		for (size_t i = 0; i < (sizeof(levels) / sizeof(levels[0])); i++)
+		{
+			int16_t ly = rssiGraphYPos(levels[i].dbm, y, h);
+
+			rssiGraphDottedHLine(x, ly, w, ((levels[i].label != NULL) ? 3 : 6));
+			if (levels[i].label && ((ly - 3) >= y) && (((ly - 3) + FONT_SIZE_1_HEIGHT) <= (y + h - 1)) && (numLabels < 3))
+			{
+				bool fits = true;
+
+				for (int l = 0; l < numLabels; l++)
+				{
+					if (abs(labelY[l] - ly) < FONT_SIZE_1_HEIGHT)
+					{
+						fits = false;
+						break;
+					}
+				}
+				if (fits)
+				{
+					displayPrintCore(2, (ly - 3), levels[i].label, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+					labelY[numLabels++] = ly;
+				}
+			}
+		}
+
+		// Time grid, counted from the newest column
+		for (int16_t c = GRAPH_TIME_GRID_COLUMNS; c < w; c += GRAPH_TIME_GRID_COLUMNS)
+		{
+			int16_t gx = (x + w - 1 - c);
+
+			for (int16_t gy = y; gy < (y + h); gy += 3)
+			{
+				displayDrawFastVLine(gx, gy, 1, true);
+			}
+		}
+
+		// Axes
+		displayDrawFastVLine((x - 1), y, h, true);
+		displayDrawFastHLine((x - 1), (y + h - 1), (w + 1), true);
+	}
+
+	// Data, oldest first, each column joined to the one before it so a slow scale still reads as a line
+	{
+		uint16_t count = rssiHistoryColumnCount(graphScale);
+		int16_t visible = ((count < (uint16_t)w) ? (int16_t)count : w);
+		int16_t yS9 = rssiGraphYPos(SMETER_S9, y, h);
+		bool prevValid = false;
+		int prevMin = 0, prevMax = 0;
+
+		for (int16_t age = (visible - 1); age >= 0; age--)
+		{
+			int16_t px = (x + w - 1 - age);
+			int cMin, cMax;
+			rssiHistoryColumnType_t type = rssiHistoryGetColumn(graphScale, (uint16_t)age, &cMin, &cMax);
+
+			if (type == RSSI_HISTORY_COLUMN_GAP)
+			{
+				// break in the record: a short mark on the time axis
+				displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
+				displayDrawFastVLine(px, (y + h - 4), 3, true);
+				prevValid = false;
+				continue;
+			}
+			if (type != RSSI_HISTORY_COLUMN_DATA)
+			{
+				prevValid = false;
+				continue;
+			}
+
+			int lo = cMin, hi = cMax;
+
+			if (prevValid)
+			{
+				if (prevMax < lo)
+				{
+					lo = prevMax;
+				}
+				if (prevMin > hi)
+				{
+					hi = prevMin;
+				}
+			}
+			prevValid = true;
+			prevMin = cMin;
+			prevMax = cMax;
+
+			int16_t yTop = rssiGraphYPos(hi, y, h);
+			int16_t yBottom = rssiGraphYPos(lo, y, h);
+
+			displayThemeApply(THEME_ITEM_FG_RSSI_BAR, THEME_ITEM_BG);
+			displayDrawFastVLine(px, yTop, ((yBottom - yTop) + 1), true);
+			if (yTop < yS9)
+			{
+				// above S9 in the S-meter's S9+ colour
+				int16_t end = ((yBottom < yS9) ? yBottom : (yS9 - 1));
+
+				displayThemeApply(THEME_ITEM_FG_RSSI_BAR_S9P, THEME_ITEM_BG);
+				displayDrawFastVLine(px, yTop, ((end - yTop) + 1), true);
+			}
+		}
+	}
+
+#if defined(FOX_HUNT_SUPPORTED)
+	// Fox-hunt max-hold as a dashed line
+	if (foxHuntEnabled && (foxMaxDbm != INT16_MIN))
+	{
+		int16_t my = rssiGraphYPos(foxMaxDbm, y, h);
+
+		displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
+		for (int16_t i = 0; i < w; i += 6)
+		{
+			displayDrawFastHLine((x + i), my, 3, true);
+		}
+	}
+#endif
+
+	// Time span of the whole width, top left (oldest side)
+	rssiHistoryFormatSpan(graphScale, (uint16_t)w, RSSI_UPDATE_COUNTER_RELOAD, buf, sizeof(buf));
+	displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
+	displayPrintCore((x + 2), (y + 1), buf, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+
+	displayThemeResetToDefault();
+}
+
+static void rssiGraphChangeScale(int dir)
+{
+	int s = (int)graphScale + dir;
+	char span[8];
+	char buf[SCREEN_LINE_BUFFER_SIZE];
+
+	if ((s < 0) || (s >= RSSI_HISTORY_NUM_SCALES))
+	{
+		soundSetMelody(MELODY_ERROR_BEEP);
+		return;
+	}
+
+	graphScale = (uint8_t)s;
+	rssiHistoryFormatSpan(graphScale, GRAPH_WIDTH, RSSI_UPDATE_COUNTER_RELOAD, span, sizeof(span));
+	snprintf(buf, sizeof(buf), "Graph: %s", span);
+	uiNotificationShow(NOTIFICATION_TYPE_MESSAGE, NOTIFICATION_ID_MESSAGE, 1000U, buf, false);
+
+	if (nonVolatileSettings.audioPromptMode >= AUDIO_PROMPT_MODE_VOICE_THRESHOLD)
+	{
+		uint32_t secs = ((uint32_t)GRAPH_WIDTH * rssiHistorySamplesPerColumn(graphScale) * RSSI_UPDATE_COUNTER_RELOAD) / 1000U;
+
+		voicePromptsInit();
+		voicePromptsAppendAge(secs);
+		promptsPlayNotAfterTx();
+	}
+
+	updateScreen(true, false);
+}
 #endif

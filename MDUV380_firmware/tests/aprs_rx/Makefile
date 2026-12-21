@@ -1,10 +1,10 @@
-# Host tests for the RX audio decoders (APRS, DTMF, CW, SSTV, POCSAG), the DMR SMS receive path, the GPS NMEA receive path, the APRS parsing and scheduling, net roster, battery estimate and sked timing (no hardware needed).
+# Host tests for the RX audio decoders (APRS, DTMF, CW, SSTV, POCSAG), the DMR SMS receive path, the GPS NMEA receive path, the APRS parsing and scheduling, net roster, battery estimate and sked timing, the RSSI graph history (no hardware needed).
 #   make -C MDUV380_firmware/tests/aprs_rx
 APP    := ../../application
 CFLAGS := -O2 -Wall -Wno-misleading-indentation -I$(APP)/include
 
 .PHONY: all clean
-all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_stqc test_dmr_sms test_gps test_schedule test_pocsag test_pocsag_ric test_field_pocsag
+all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_stqc test_dmr_sms test_gps test_schedule test_pocsag test_pocsag_ric test_field_pocsag test_rssi_history
 
 	./test_decoder
 	./test_parse
@@ -24,6 +24,7 @@ all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test
 	./test_pocsag
 	./test_pocsag_ric
 	./test_field_pocsag
+	./test_rssi_history
 
 test_decoder: test_decoder.c $(APP)/source/functions/aprsRxDecoder.c
 	$(CC) $(CFLAGS) -o $@ $^ -lm
@@ -55,6 +56,9 @@ test_sked: test_sked.c $(APP)/source/functions/skedMath.c
 test_dmr_rx_agc: test_dmr_rx_agc.c $(APP)/source/functions/dmrRxAgc.c
 	$(CC) $(CFLAGS) -std=c11 -o $@ $^ -lm
 
+test_rssi_history: test_rssi_history.c $(APP)/source/functions/rssiHistory.c
+	$(CC) $(CFLAGS) -o $@ $^
+
 test_emcom_distance: test_emcom_distance.c $(APP)/source/user_interface/emcomDistance.c
 	$(CC) $(CFLAGS) -std=c11 -o $@ $^ -lm
 
@@ -80,4 +84,4 @@ test_schedule: test_schedule.c $(APP)/include/functions/aprsSchedule.h
 	$(CC) $(CFLAGS) -std=c11 -Wextra -Werror -pedantic -o $@ $<
 
 clean:
-	rm -f test_field_pocsag test_pocsag_ric test_pocsag test_stqc test_dmr_sms test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_gps test_schedule
+	rm -f test_field_pocsag test_pocsag_ric test_pocsag test_stqc test_dmr_sms test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_gps test_schedule test_rssi_history
