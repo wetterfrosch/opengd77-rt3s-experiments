@@ -1070,7 +1070,7 @@ void pocsagRxInit(pocsagRxCallback_t cb)
 		{ 1200U, 0U }, { 1200U, 1U },
 		{ 1600U, 0U }, { 1600U, 2U } // FLEX: only the sync pattern is looked for
 #else
-		// Field tests (RT3S, network on 172.92 MHz): 512 baud, and with the HR-C6000 filter open the audio is a
+		// Field tests (RT3S): 512 baud, and with the HR-C6000 filter open the audio is a
 		// pulse at every bit edge, followed by a ring. Matching the shape of an edge ('J', see POCSAG_CORR_*) reads the
 		// sync word without a single error; the threshold decoders 'G' / 'H' made 10 or more. 1200 baud and
 		// 1600 baud (FLEX sync only) are left out: RAM. Swap them in here for other networks.
