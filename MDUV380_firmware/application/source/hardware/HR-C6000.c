@@ -962,6 +962,24 @@ static inline void hrc6000SysReceivedDataInt(void)
 	int rxPrivacyIndicator;
 	int rxSyncType;
 
+#if defined(HAS_SFR_TEST)
+	// Fork: SFR test. The chip receives in the idle timeslot of our own transmission: only count
+	// what it found there. None of the receive logic below may run now, e.g. a terminator from
+	// another station would set slotState = DMR_STATE_RX_END in the middle of our transmission.
+	if (sfrTestRxSlotActive())
+	{
+		if (SPI0ReadPageRegByte(0x04, 0x51, &reg_0x51) == kStatus_Success)
+		{
+			if (SPI0ReadPageRegByte(0x04, 0x5f, &reg_0x5F) != kStatus_Success)
+			{
+				reg_0x5F = 0;
+			}
+			sfrTestNoteReceived(reg_0x51, reg_0x5F, hrc.rxColorCode);
+		}
+		return;
+	}
+#endif
+
 
 	if (SPI0ReadPageRegByte(0x04, 0x51, &reg_0x51) != kStatus_Success)
 	{
@@ -1858,6 +1876,12 @@ void hrc6000TimeslotInterruptHandler(void)
 			}
 			else
 			{
+#if defined(HAS_SFR_TEST)
+				if (sfrTestRxSlotActive())
+				{
+					SPI0WritePageRegByte(0x04, 0x41, 0x50); // Fork: SFR test, receive in the idle timeslot
+				}
+#endif
 				slotState = DMR_STATE_TX_2;
 			}
 			break;

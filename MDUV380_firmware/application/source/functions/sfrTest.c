@@ -15,6 +15,11 @@
  *                                  (the time a repeater has for its RX -> TX switch)
  *   "rxwin <min>-<max>us"          receiver ready -> next TX interrupt
  *   "rssi <avg>/<min>-<max>"       AT1846S reg 0x1B high byte at the end of the RX window
+ *   "RXd n=<ints> ok=<crc ok> cc<n>"  HR-C6000 received-data interrupts in the idle slot,
+ *                                  of them with a good CRC, last colour code seen
+ *   "cls h v d r"                  by sync class: header/EMB, voice, data, RC
+ *   "syn ms bs t1 t2"              by sync type: MS, BS, DMO TS1, DMO TS2
+ *   "rxt <min>-<max>us"            received-data interrupt, time after the RX switch
  *   "c0 a b c d" ... "c24 a"       the same RSSI, sampled from the main loop during the RX window,
  *                                  averaged in 2 ms bins after the RX switch (0 = no reading in that bin).
  *                                  On UHF dBm = -151 + value. Rising: the receiver needs time to settle.
@@ -81,6 +86,13 @@ typedef struct
 	uint32_t  curveN[SFR_CURVE_BINS];
 	uint32_t  bursts;
 	uint32_t  missedPrep;
+	// HR-C6000 receive in the idle slot
+	uint32_t  rxInts;          // received-data interrupts
+	uint32_t  rxCrcOk;
+	uint32_t  rxSyncClass[4];  // 0 header/EMB, 1 voice, 2 data, 3 RC
+	uint32_t  rxSyncType[4];   // MS, BS, TDMA1 (DMO TS1), TDMA2 (DMO TS2)
+	uint32_t  rxLastCC;
+	sfrStat_t rxTime;          // received-data interrupt, time after the last RX switch
 } sfrStats_t;
 
 static volatile sfrSession_t session = SESSION_IDLE;
@@ -90,6 +102,7 @@ static volatile bool refusedPower = false;
 static uint32_t paOnAt;     // cycles
 static uint32_t rxReadyAt;  // cycles, 0: none
 static uint32_t tsInRxAt;   // cycles, 0: none
+static uint32_t lastRxSwitchAt; // cycles, not cleared at the next burst (for the received-data timing)
 static sfrStats_t stats;
 
 static inline uint32_t cycles(void)
@@ -175,6 +188,7 @@ bool sfrTestBurstStart(void)
 
 		cycleCounterEnable();
 		memset(&stats, 0, sizeof(stats));
+		lastRxSwitchAt = 0;
 		mode = m;
 		rxReadyAt = 0;
 		tsInRxAt = 0;
@@ -254,9 +268,32 @@ bool sfrTestBurstEnd(void)
 
 	statAddCycles(&stats.rxSwitch, t0, t1);
 	rxReadyAt = t1;
+	lastRxSwitchAt = t1;
 	tsInRxAt = 0;
 	phase = PHASE_RX;
 	return true;
+}
+
+bool sfrTestRxSlotActive(void)
+{
+	return ((session == SESSION_ACTIVE) && trxIsTransmittingDMR);
+}
+
+void sfrTestNoteReceived(uint8_t reg51, uint8_t reg5F, uint8_t colourCode)
+{
+	if (lastRxSwitchAt != 0)
+	{
+		statAddCycles(&stats.rxTime, lastRxSwitchAt, cycles());
+	}
+
+	stats.rxInts++;
+	if (((reg51 >> 2) & 0x01) == 0)
+	{
+		stats.rxCrcOk++;
+	}
+	stats.rxSyncClass[reg51 & 0x03]++;
+	stats.rxSyncType[reg5F & 0x03]++;
+	stats.rxLastCC = colourCode;
 }
 
 void sfrTestTimeslotIsr(void)
@@ -384,6 +421,15 @@ void sfrTestTick(void)
 	if (s.rssi.n > 0)
 	{
 		eventLogAdd(EVENT_LOG_SYS, "rssi %lu/%lu-%lu", usAvg(&s.rssi), s.rssi.min, s.rssi.max);
+	}
+
+	// HR-C6000 receive in the idle slot
+	eventLogAdd(EVENT_LOG_SYS, "RXd n=%lu ok=%lu cc%lu", s.rxInts, s.rxCrcOk, s.rxLastCC);
+	if (s.rxInts > 0)
+	{
+		eventLogAdd(EVENT_LOG_SYS, "cls %lu %lu %lu %lu", s.rxSyncClass[0], s.rxSyncClass[1], s.rxSyncClass[2], s.rxSyncClass[3]);
+		eventLogAdd(EVENT_LOG_SYS, "syn %lu %lu %lu %lu", s.rxSyncType[0], s.rxSyncType[1], s.rxSyncType[2], s.rxSyncType[3]);
+		logMinMax("rxt", &s.rxTime);
 	}
 
 	// RSSI curve, 4 bins (8 ms) per line: "c0 a b c d" = average at 0-2, 2-4, 4-6, 6-8 ms after the RX switch, etc.
