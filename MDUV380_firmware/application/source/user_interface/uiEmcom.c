@@ -1642,6 +1642,18 @@ static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDispla
 	uint32_t smsUnread = dmrSmsUnreadCount();
 #endif
 
+#if defined(HAS_APRS_DIGI)
+	if (aprsRxDigiIsActive())
+	{
+		// Fork: the digipeater is on: its relay count instead of the stations
+		aprsRxDigiStats_t ds;
+
+		aprsRxDigiGetStats(&ds);
+		snprintf(buf, sizeof(buf), "%u", (unsigned)ds.relayed);
+		keyValue(2, y1, "DIGI", buf, pal->info);
+	}
+	else
+#endif
 	if (aprsRxGetBackground())
 	{
 		snprintf(buf, sizeof(buf), "%u stn", (unsigned)aprsRxStationCount());

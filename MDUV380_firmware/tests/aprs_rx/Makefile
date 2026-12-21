@@ -1,10 +1,10 @@
-# Host tests for the RX audio decoders (APRS, DTMF, CW, SSTV, POCSAG), the DMR SMS receive path, the GPS NMEA receive path, the APRS parsing and scheduling, net roster, battery estimate and sked timing, the RSSI graph history (no hardware needed).
+# Host tests for the RX audio decoders (APRS, DTMF, CW, SSTV, POCSAG), the APRS digipeater, the DMR SMS receive path, the GPS NMEA receive path, the APRS parsing and scheduling, net roster, battery estimate and sked timing, the RSSI graph history (no hardware needed).
 #   make -C MDUV380_firmware/tests/aprs_rx
 APP    := ../../application
 CFLAGS := -O2 -Wall -Wno-misleading-indentation -I$(APP)/include
 
 .PHONY: all clean
-all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_stqc test_dmr_sms test_gps test_schedule test_pocsag test_pocsag_ric test_field_pocsag test_rssi_history
+all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_stqc test_dmr_sms test_gps test_schedule test_pocsag test_pocsag_ric test_field_pocsag test_rssi_history test_digi
 
 	./test_decoder
 	./test_parse
@@ -25,6 +25,7 @@ all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test
 	./test_pocsag_ric
 	./test_field_pocsag
 	./test_rssi_history
+	./test_digi
 
 test_decoder: test_decoder.c $(APP)/source/functions/aprsRxDecoder.c
 	$(CC) $(CFLAGS) -o $@ $^ -lm
@@ -77,11 +78,14 @@ test_pocsag: test_pocsag.c $(APP)/source/functions/pocsagRx.c
 test_pocsag_ric: test_pocsag_ric.c $(APP)/source/functions/pocsagRic.c
 	$(CC) $(CFLAGS) -std=gnu11 -o $@ $^
 
-test_field_pocsag: test_field_pocsag.c $(APP)/source/functions/fieldData.c $(APP)/source/functions/pocsagRic.c $(APP)/source/functions/aprsText.c $(APP)/source/functions/skedMath.c
+test_field_pocsag: test_field_pocsag.c $(APP)/source/functions/fieldData.c $(APP)/source/functions/pocsagRic.c $(APP)/source/functions/aprsText.c $(APP)/source/functions/skedMath.c $(APP)/source/functions/aprsDigi.c
 	$(CC) $(CFLAGS) -std=gnu11 -DPLATFORM_MDUV380 -Istubs -Istubs/flash -o $@ $^ -lm
+
+test_digi: test_digi.c $(APP)/source/functions/aprsDigi.c
+	$(CC) $(CFLAGS) -std=c11 -Wextra -o $@ $^
 
 test_schedule: test_schedule.c $(APP)/include/functions/aprsSchedule.h
 	$(CC) $(CFLAGS) -std=c11 -Wextra -Werror -pedantic -o $@ $<
 
 clean:
-	rm -f test_field_pocsag test_pocsag_ric test_pocsag test_stqc test_dmr_sms test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_gps test_schedule test_rssi_history
+	rm -f test_field_pocsag test_pocsag_ric test_pocsag test_stqc test_dmr_sms test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_gps test_schedule test_rssi_history test_digi

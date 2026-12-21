@@ -266,7 +266,7 @@ static int16_t aprsMonKeyValue(int16_t x, int16_t y, const char *key, const char
 static void aprsMonDrawFrames(void)
 {
 	char line[APRS_MON_CHARS + 1];
-	char age[8];
+	char age[12]; // Fork: room for the digipeater mark
 	char text[APRS_MON_CHARS * 2 + 1];
 	uint32_t count = aprsRxHistoryCount();
 	uint32_t now = ticksGetMillis();
@@ -291,6 +291,17 @@ static void aprsMonDrawFrames(void)
 		}
 
 		aprsMonAge((now - f->timeMs), age, sizeof(age));
+#if defined(HAS_APRS_DIGI)
+		// Fork: digipeater result, before the age
+		if (f->digi != APRS_RX_DIGI_NONE)
+		{
+			char tmp[sizeof(age)];
+			static const char *marks[] = { "", "dg?", "DIGI", "dg-" };
+
+			snprintf(tmp, sizeof(tmp), "%s", age);
+			snprintf(age, sizeof(age), "%s %s", marks[(f->digi <= APRS_RX_DIGI_DROPPED) ? f->digi : 0], tmp);
+		}
+#endif
 
 		if (aprsRxParse(f, &p))
 		{
@@ -1356,6 +1367,13 @@ static void aprsMonDraw(void)
 		displayFillRect((x + 1), (sy + 2), (int16_t)((st.levelPercent * 20U) / 100U), 4, false);
 		x += 26;
 	}
+
+#if defined(HAS_APRS_DIGI)
+	if (aprsRxDigiIsActive())
+	{
+		x += aprsMonChip(x, sy, "DG", THEME_ITEM_FG_RX_FREQ) + 4;
+	}
+#endif
 
 	// "144.800" (42 px): the frequency the decoder listens on, right aligned
 	uint32_t freq = currentChannelData->rxFreq; // 10 Hz units

@@ -203,6 +203,8 @@ bool aprsGetOwnCallsign(char *buf, size_t size); // true with a callsign and an 
 bool aprsBeaconingCommentGet(char *buf, size_t size); // false when the active beacon profile cannot be read
 bool aprsBeaconingCommentSet(const char *text);       // writes the active beacon profile to the codeplug
 aprsInfoTxResult_t aprsSendInfoFrame(const char *info);
+// Fork: digipeater. AX.25 frame without FCS, on the current FM simplex channel; power 0: channel power, else level + 1
+aprsInfoTxResult_t aprsSendRawFrame(const uint8_t *frame, uint16_t len, uint8_t power);
 bool aprsBeaconingOnDifferentFrequency(void);
 bool aprsBeaconingHasSatelliteConfiguration(void);
 bool aprsBeaconingHasConfiguration(void);
