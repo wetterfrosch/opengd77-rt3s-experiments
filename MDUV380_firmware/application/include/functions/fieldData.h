@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "functions/skedMath.h"
+#include "functions/aprsDigi.h"
 
 #if defined(PLATFORM_MDUV380) || defined(PLATFORM_MD380) || defined(PLATFORM_RT84_DM1701)
 #define HAS_FIELD_TOOLS
@@ -105,6 +106,11 @@ typedef struct
 
 bool fieldSkedGet(int slot, fieldSked_t *sked); // false: empty
 void fieldSkedSet(int slot, const fieldSked_t *sked); // NULL deletes
+
+// --- APRS digipeater settings (Options > APRS > Digi ...) ----------------------------------
+#define FIELD_APRS_DIGI_OFFSET     0xE00U  // sector 0, well after the skeds
+void fieldAprsDigiGet(aprsDigiSettings_t *s);        // the defaults when never saved
+void fieldAprsDigiSet(const aprsDigiSettings_t *s);  // no flash write when unchanged
 
 // Scratch RAM (CCM) for the field tool screens: only one of them is open at a time
 #define FIELD_SCRATCH_SIZE         128U

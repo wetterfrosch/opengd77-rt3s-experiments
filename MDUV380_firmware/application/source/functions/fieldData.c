@@ -23,6 +23,8 @@
 #define SKEDS_ADDRESS    (FIELD_DATA_FLASH_ADDRESS + FIELD_SKEDS_OFFSET)       // sector 0, after the waypoints
 #define WAYPOINT_MAGIC   0x31505757UL // "WWP1"
 #define SKED_MAGIC       0x31444B53UL // "SKD1"
+#define DIGI_ADDRESS     (FIELD_DATA_FLASH_ADDRESS + FIELD_APRS_DIGI_OFFSET) // sector 0, after the skeds
+#define DIGI_MAGIC       0x31494744UL // "DGI1"
 
 typedef struct
 {
@@ -358,6 +360,49 @@ void fieldCoverageClear(void)
 		store.coverageMagic = COVERAGE_MAGIC;
 		storeWrite(&store);
 	}
+}
+
+// --- APRS digipeater settings ---------------------------------------------------------------
+typedef struct
+{
+	uint32_t           magic;
+	aprsDigiSettings_t settings;
+} digiRecord_t;
+
+void fieldAprsDigiGet(aprsDigiSettings_t *s)
+{
+	digiRecord_t rec;
+
+	SPI_Flash_read(DIGI_ADDRESS, (uint8_t *)&rec, sizeof(rec));
+	if (rec.magic != DIGI_MAGIC)
+	{
+		aprsDigiSettingsDefault(s);
+		return;
+	}
+	*s = rec.settings;
+	aprsDigiSettingsSanitise(s);
+}
+
+void fieldAprsDigiSet(const aprsDigiSettings_t *s)
+{
+	digiRecord_t rec;
+	aprsDigiSettings_t current;
+
+	fieldAprsDigiGet(&current);
+	if (memcmp(&current, s, sizeof(current)) == 0)
+	{
+		SPI_Flash_read(DIGI_ADDRESS, (uint8_t *)&rec, sizeof(rec));
+		if (rec.magic == DIGI_MAGIC)
+		{
+			return; // unchanged: sector 0 is not rewritten
+		}
+	}
+
+	memset(&rec, 0, sizeof(rec));
+	rec.magic = DIGI_MAGIC;
+	rec.settings = *s;
+	aprsDigiSettingsSanitise(&rec.settings);
+	SPI_Flash_write(DIGI_ADDRESS, (uint8_t *)&rec, sizeof(rec));
 }
 
 #endif

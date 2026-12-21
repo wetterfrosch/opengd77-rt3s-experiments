@@ -23,6 +23,7 @@
 #include "functions/ticks.h"
 #include "functions/trx.h"
 #include "functions/voicePrompts.h"
+#include "functions/codeplug.h"
 #include "interfaces/i2s.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiLocalisation.h"
@@ -114,6 +115,40 @@ static aprsRxState_t state = APRS_RX_STATE_OFF;
 static uint32_t lastNoClockTime;
 static uint32_t levelTime;
 static uint8_t levelPercent;
+
+#if defined(HAS_APRS_DIGI)
+#define DIGI_RETRY_MS           400U   // channel busy / own TX: try again
+#define DIGI_MAX_AGE_MS         5000U  // a relay later than this only adds to the channel load
+static aprsDigiSettings_t digiSettings;
+static bool digiLoaded = false;
+static uint8_t digiFrame[APRS_DIGI_MAX_FRAME_LEN];
+static uint16_t digiFrameLen;      // 0: nothing waiting
+static uint32_t digiQueuedMs;
+static uint32_t digiNextTryMs;
+static uint32_t digiHistIndex;     // history slot of the received frame, to mark it
+static uint32_t digiHistTimeMs;
+static char digiPendingSrc[APRS_RX_CALL_LEN];
+static aprsRxDigiStats_t digiStats;
+static bool digiErrorShown;
+static bool digiRateLogged;
+
+static void digiLoad(void)
+{
+	if (digiLoaded == false)
+	{
+		fieldAprsDigiGet(&digiSettings);
+		digiLoaded = true;
+	}
+}
+
+static bool digiActive(void)
+{
+	digiLoad();
+	return (digiSettings.mode != APRS_DIGI_MODE_OFF);
+}
+#else
+static inline bool digiActive(void) { return false; }
+#endif
 
 static void setFMRxAudioCaptureActive(bool active)
 {
@@ -398,7 +433,7 @@ static bool captureAllowed(void)
 
 static void updateEnabled(void)
 {
-	bool enable = (monitorOn || backgroundOn || awaitOn);
+	bool enable = (monitorOn || backgroundOn || awaitOn || digiActive());
 
 	if (enable == enabled)
 	{
@@ -1023,9 +1058,234 @@ static void dtmfBackgroundTick(void)
 	}
 }
 
+#if defined(HAS_APRS_DIGI)
+// The station callsign: the radio name, upper case, up to the first space, 6 chars at most
+static bool digiOwnCall(char *call)
+{
+	char name[17];
+
+	codeplugGetRadioName(name);
+	name[6] = 0;
+	for (char *c = name; *c; c++)
+	{
+		if ((*c >= 'a') && (*c <= 'z'))
+		{
+			*c -= ('a' - 'A');
+		}
+		if (*c == ' ')
+		{
+			*c = 0;
+			break;
+		}
+	}
+	memcpy(call, name, 7U);
+	return aprsDigiCallIsValid(call, false);
+}
+
+static void digiMark(uint8_t mark)
+{
+	aprsRxFrame_t *f = &history[digiHistIndex];
+
+	if ((historyCount > 0U) && (f->timeMs == digiHistTimeMs))
+	{
+		f->digi = mark;
+		generation++;
+	}
+}
+
+static void digiDrop(void)
+{
+	digiMark(APRS_RX_DIGI_DROPPED);
+	digiStats.dropped++;
+	digiFrameLen = 0U;
+}
+
+// A received frame (just added to the history at 'histIndex')
+static void digiHandleFrame(aprsRxFrame_t *f, uint32_t histIndex, uint32_t now)
+{
+	char call[7];
+	uint16_t outLen = 0U;
+
+	if ((digiActive() == false) || f->truncated || (digiFrameLen != 0U) || (digiOwnCall(call) == false))
+	{
+		return;
+	}
+
+	aprsDigiResult_t r = aprsDigiRewrite(&digiSettings, call, f->data, f->len, digiFrame, &outLen);
+
+	if (aprsDigiResultIsRelay(r) == false)
+	{
+		if ((r == APRS_DIGI_DROP_HOPS) || (r == APRS_DIGI_DROP_FULL))
+		{
+			f->digi = APRS_RX_DIGI_DROPPED;
+			digiStats.dropped++;
+		}
+		return;
+	}
+
+	if (aprsDigiDupeCheckAndRemember(f->data, f->len, now))
+	{
+		return; // already relayed: normal, other digis repeat it too
+	}
+
+	aprsRxParsed_t p;
+	if (aprsRxParse(f, &p))
+	{
+		snprintf(digiPendingSrc, sizeof(digiPendingSrc), "%s", p.src);
+	}
+	else
+	{
+		digiPendingSrc[0] = 0;
+	}
+
+	if (aprsDigiRateAllows(now, digiSettings.ratePerMin) == false)
+	{
+		f->digi = APRS_RX_DIGI_DROPPED;
+		digiStats.dropped++;
+#if defined(HAS_EVENT_LOG)
+		if (digiRateLogged == false)
+		{
+			eventLogAdd(EVENT_LOG_APRS, "DIGI RATE %u/min", (unsigned)digiSettings.ratePerMin);
+		}
+#endif
+		digiRateLogged = true;
+		return;
+	}
+
+	f->digi = APRS_RX_DIGI_QUEUED;
+	digiFrameLen = outLen;
+	digiQueuedMs = now;
+	digiNextTryMs = now;
+	digiHistIndex = histIndex;
+	digiHistTimeMs = f->timeMs;
+}
+
+// One transmission at most per call (it blocks the main loop for a while).
+static void digiTxTick(uint32_t now)
+{
+	if (digiFrameLen == 0U)
+	{
+		return;
+	}
+
+	if ((digiActive() == false) || ((uint32_t)(now - digiQueuedMs) > DIGI_MAX_AGE_MS))
+	{
+		digiDrop();
+		return;
+	}
+
+	if ((int32_t)(now - digiNextTryMs) < 0)
+	{
+		return;
+	}
+
+	int menu = menuSystemGetCurrentMenuNumber();
+
+	if (aprsBeaconingIsTransmitting() || trxTransmissionEnabled ||
+			(menu == UI_TX_SCREEN) || (menu == UI_HOTSPOT_MODE) || (menu == UI_CPS) || (menu == MENU_SATELLITE)
+#if defined(HAS_SSTV_MENU)
+			|| (menu == MENU_SSTV)
+#endif
+			)
+	{
+		digiNextTryMs = (now + DIGI_RETRY_MS);
+		return;
+	}
+
+	aprsInfoTxResult_t res = aprsSendRawFrame(digiFrame, digiFrameLen, digiSettings.power);
+
+	switch (res)
+	{
+		case APRS_INFO_TX_SENT:
+			state = APRS_RX_STATE_PAUSED;
+			digiMark(APRS_RX_DIGI_SENT);
+			digiStats.relayed++;
+			digiStats.lastMs = now;
+			snprintf(digiStats.last, sizeof(digiStats.last), "%s", digiPendingSrc);
+			digiFrameLen = 0U;
+			digiRateLogged = false;
+#if defined(HAS_EVENT_LOG)
+			eventLogAdd(EVENT_LOG_APRS, "DIGI %s", digiPendingSrc);
+#endif
+			break;
+
+		case APRS_INFO_TX_NOT_ALLOWED:
+		case APRS_INFO_TX_NO_CONFIG:
+			digiDrop();
+			if (digiErrorShown == false)
+			{
+				const char *msg = "DIGI: FM simplex only";
+
+				digiErrorShown = true;
+				uiNotificationShowKind(UI_ALERT_ERROR, NOTIFICATION_TYPE_MESSAGE, NOTIFICATION_ID_MESSAGE, 2500U, msg, true);
+				soundSetMelody(MELODY_ERROR_BEEP);
+#if defined(HAS_EVENT_LOG)
+				eventLogAdd(EVENT_LOG_APRS, "DIGI TX not allowed");
+#endif
+			}
+			break;
+
+		case APRS_INFO_TX_CHANNEL_BUSY:
+			state = APRS_RX_STATE_PAUSED;
+			/* FALLTHRU */
+		default:
+			digiNextTryMs = (now + DIGI_RETRY_MS);
+			break;
+	}
+}
+
+void aprsRxDigiGetSettings(aprsDigiSettings_t *s)
+{
+	digiLoad();
+	*s = digiSettings;
+}
+
+void aprsRxDigiSetSettings(const aprsDigiSettings_t *s)
+{
+	digiLoad();
+	uint8_t oldMode = digiSettings.mode;
+
+	fieldAprsDigiSet(s);
+	fieldAprsDigiGet(&digiSettings); // as saved (sanitised)
+	digiErrorShown = false;
+
+	if (digiSettings.mode != oldMode)
+	{
+		aprsDigiDupeClear();
+		aprsDigiRateClear();
+		digiRateLogged = false;
+		if (digiSettings.mode == APRS_DIGI_MODE_OFF)
+		{
+			digiFrameLen = 0U;
+		}
+#if defined(HAS_EVENT_LOG)
+		eventLogAdd(EVENT_LOG_APRS, "DIGI %s", aprsDigiModeName(digiSettings.mode));
+#endif
+	}
+	updateEnabled();
+}
+
+bool aprsRxDigiIsActive(void)
+{
+	return digiActive();
+}
+
+void aprsRxDigiGetStats(aprsRxDigiStats_t *st)
+{
+	*st = digiStats;
+}
+#endif
+
 void aprsRxTick(void)
 {
 	uint32_t now = ticksGetMillis();
+
+#if defined(HAS_APRS_DIGI)
+	if (digiLoaded == false)
+	{
+		updateEnabled(); // a digipeater mode saved before the power off starts the receiver
+	}
+#endif
 
 	if (enabled == false)
 	{
@@ -1097,6 +1357,7 @@ void aprsRxTick(void)
 		memcpy(f->data, queue[tail].data, queue[tail].len);
 		f->len = queue[tail].len;
 		f->truncated = queue[tail].truncated;
+		f->digi = APRS_RX_DIGI_NONE;
 		f->timeMs = now;
 		if (historyCount < APRS_RX_HISTORY_SIZE)
 		{
@@ -1116,11 +1377,17 @@ void aprsRxTick(void)
 		}
 
 		handleMessage(f, now);
+#if defined(HAS_APRS_DIGI)
+		digiHandleFrame(f, historyNewest, now);
+#endif
 	}
 
 	dtmfBackgroundTick();
 	stqcTick(now);
 
+#if defined(HAS_APRS_DIGI)
+	digiTxTick(now); // relays first: a late relay is worse than a late message
+#endif
 	messagesTxTick(now);
 	awaitTick(now);
 }

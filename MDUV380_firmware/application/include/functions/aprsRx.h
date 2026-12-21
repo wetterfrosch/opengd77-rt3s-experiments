@@ -13,6 +13,12 @@
 #include <stdbool.h>
 #include "functions/aprsRxDecoder.h"
 #include "functions/sstvRx.h"
+#include "functions/fieldData.h"
+#include "functions/aprsDigi.h"
+
+#if defined(HAS_FIELD_TOOLS)
+#define HAS_APRS_DIGI   // Fork: digipeater (its settings live in the field data flash)
+#endif
 
 #define APRS_RX_HISTORY_SIZE   8U
 #define APRS_RX_STORED_LEN     200U // longer frames are kept truncated (typical APRS frames are < 150 bytes)
@@ -37,8 +43,17 @@ typedef struct
 	uint32_t timeMs;
 	uint16_t len;            // without FCS, <= APRS_RX_STORED_LEN
 	bool     truncated;
+	uint8_t  digi;           // aprsRxDigiMark_t
 	uint8_t  data[APRS_RX_STORED_LEN];
 } aprsRxFrame_t;
+
+typedef enum
+{
+	APRS_RX_DIGI_NONE = 0,   // not for this digipeater (or a duplicate)
+	APRS_RX_DIGI_QUEUED,     // waiting for the channel
+	APRS_RX_DIGI_SENT,       // relayed
+	APRS_RX_DIGI_DROPPED     // for us, but not relayed (rate limit, hops, channel stayed busy ...)
+} aprsRxDigiMark_t;
 
 typedef struct
 {
@@ -164,6 +179,22 @@ uint32_t aprsRxStqcSerial(void);   // changes when a call is added or the list c
 void aprsRxStqcClear(void);
 // "A1231 C4567", "A1231", "C4567"
 void aprsRxStqcFormat(const aprsRxStqcCall_t *call, char *buf, uint32_t size);
+
+#if defined(HAS_APRS_DIGI)
+// Digipeater (see aprsDigi.h). While its mode is not Off the receiver runs, as in the background mode.
+typedef struct
+{
+	uint32_t relayed;
+	uint32_t dropped;
+	uint32_t lastMs;                   // ticksGetMillis() of the last relay, 0: none yet
+	char     last[APRS_RX_CALL_LEN];   // source of the last relayed frame
+} aprsRxDigiStats_t;
+
+void aprsRxDigiGetSettings(aprsDigiSettings_t *s);
+void aprsRxDigiSetSettings(const aprsDigiSettings_t *s); // saved to the flash, applied at once
+bool aprsRxDigiIsActive(void);                           // mode not Off
+void aprsRxDigiGetStats(aprsRxDigiStats_t *st);
+#endif
 
 // SSTV: while on, the RX audio goes to the SSTV decoder only (it borrows the APRS decoder memory)
 void aprsRxSetSstv(bool on, sstvRxPixelCallback_t pixelCallback);

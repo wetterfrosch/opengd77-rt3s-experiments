@@ -1,10 +1,10 @@
-# Host tests for the RX audio decoders (APRS, DTMF, CW, SSTV), the DMR SMS receive path, the GPS NMEA receive path, the APRS parsing and scheduling, net roster, battery estimate and sked timing (no hardware needed).
+# Host tests for the RX audio decoders (APRS, DTMF, CW, SSTV), the APRS digipeater, the DMR SMS receive path, the GPS NMEA receive path, the APRS parsing and scheduling, net roster, battery estimate and sked timing (no hardware needed).
 #   make -C MDUV380_firmware/tests/aprs_rx
 APP    := ../../application
 CFLAGS := -O2 -Wall -Wno-misleading-indentation -I$(APP)/include
 
 .PHONY: all clean
-all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_stqc test_dmr_sms test_gps test_schedule
+all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_stqc test_dmr_sms test_gps test_schedule test_digi
 
 	./test_decoder
 	./test_parse
@@ -21,6 +21,7 @@ all: test_decoder test_parse test_tones test_sstv test_text test_sstv_store test
 	./test_dmr_sms
 	./test_gps
 	./test_schedule
+	./test_digi
 
 test_decoder: test_decoder.c $(APP)/source/functions/aprsRxDecoder.c
 	$(CC) $(CFLAGS) -o $@ $^ -lm
@@ -64,8 +65,11 @@ test_dmr_sms: test_dmr_sms.c $(APP)/source/functions/dmrSmsPdu.c
 test_gps: test_gps.c $(APP)/source/interfaces/gps.c
 	$(CC) -Istubs/gps $(CFLAGS) -DSTM32F405xx -DPLATFORM_MDUV380 -DHAS_GPS -Wno-parentheses -o $@ test_gps.c -lm
 
+test_digi: test_digi.c $(APP)/source/functions/aprsDigi.c
+	$(CC) $(CFLAGS) -std=c11 -Wextra -o $@ $^
+
 test_schedule: test_schedule.c $(APP)/include/functions/aprsSchedule.h
 	$(CC) $(CFLAGS) -std=c11 -Wextra -Werror -pedantic -o $@ $<
 
 clean:
-	rm -f test_stqc test_dmr_sms test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_gps test_schedule
+	rm -f test_stqc test_dmr_sms test_decoder test_parse test_tones test_sstv test_text test_sstv_store test_net test_batt test_sked test_dmr_rx_agc test_emcom_distance test_gps test_schedule test_digi
