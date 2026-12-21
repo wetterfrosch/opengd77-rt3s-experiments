@@ -763,6 +763,34 @@ void trxActivateTx(bool critical)
 	radioSetTx(currentRadioDevice->trxCurrentBand[TRX_TX_FREQ_BAND]);
 }
 
+#if defined(HAS_SFR_TEST)
+// Fork: SFR timing test (functions/sfrTest.c). Called from the HR-C6000 interrupts in the
+// middle of a DMR transmission.
+
+// The full receive setup of trxActivateRx(), but the transmission carries on: trxIsTransmittingDMR
+// stays set, trxIsTransmitting (cleared by radioSetRx()) is restored, no RSSI/squelch timers.
+void trxSfrTestFullRx(void)
+{
+	bool wasTransmitting = trxIsTransmitting;
+
+	radioSetRx(currentRadioDevice->trxCurrentBand[TRX_RX_FREQ_BAND]);
+	radioSetFrequency(currentRadioDevice->currentRxFrequency, false);
+	radioSetIF(currentRadioDevice->trxCurrentBand[TRX_RX_FREQ_BAND], currentRadioDevice->currentBandWidthIs25kHz);
+	trxUpdateC6000Calibration();
+
+	trxIsTransmitting = wasTransmitting;
+}
+
+// The full transmit setup of trxActivateTx(), except that the PA stays off: trxFastDMRTx(true)
+// keys it later, at the start of the burst.
+void trxSfrTestPrepareTx(void)
+{
+	txPAEnabled = true;
+	radioSetFrequency(currentRadioDevice->currentTxFrequency, true);
+	radioSfrTestPrepareTx(currentRadioDevice->trxCurrentBand[TRX_TX_FREQ_BAND]);
+}
+#endif
+
 //start of DMR transmission so do a full activation of the transmitter
 void trxActivateDMRTx(void)
 {

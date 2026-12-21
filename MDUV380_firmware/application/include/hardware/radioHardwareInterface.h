@@ -28,6 +28,7 @@
 #ifndef _RADIO_HARDWARE_INTERFACE_H_
 #define _RADIO_HARDWARE_INTERFACE_H_
 #include "main.h"
+#include "functions/sfrTest.h" // Fork: HAS_SFR_TEST
 
 
 typedef enum
@@ -72,6 +73,9 @@ void radioSetMicGainFM(uint8_t gain);
 void radioAudioAmp(bool on);
 void radioSetAudioPath(bool fromFM);
 void radioFastTx(bool tx);
+#if defined(HAS_SFR_TEST)
+void radioSfrTestPrepareTx(uint8_t band); // Fork: radioSetTx() with the PA left off (functions/sfrTest.c)
+#endif
 void radioSetRxLNAForDevice(RadioDevice_t deviceId);
 void radioSelectVoiceChannel(uint8_t channel, uint8_t *voiceGainTx, uint16_t *deviation);
 
