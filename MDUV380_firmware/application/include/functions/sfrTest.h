@@ -18,8 +18,10 @@
  *     transmission runs completely normally and "SFR power>1W" is logged
  *   - use a dummy load
  *
- * Only the RF part receives in the idle slot (AT1846S RSSI is read at the end
- * of it); the HR-C6000 is not asked to demodulate there yet.
+ * In the idle slot the AT1846S receives (RSSI is read at its end and sampled as a
+ * curve), and the HR-C6000 is told to receive there too (0x41 = 0x50 instead of
+ * 0x00). Whatever it decodes there is only counted and logged; none of the normal
+ * receive logic runs during the test transmission.
  *
  * Every switch is timed with the Cortex-M4 cycle counter. When the
  * transmission ends, the results are written to the event log (main menu >
@@ -45,6 +47,8 @@
 bool sfrTestBurstStart(void);   // HR-C6000 TX interrupt: true when the test keyed the transmitter
 bool sfrTestBurstEnd(void);     // instead of trxFastDMRTx(false): true when the test switched to RX
 void sfrTestTimeslotIsr(void);  // top of hrc6000TimeslotInterruptHandler(), every timeslot
+bool sfrTestRxSlotActive(void); // the HR-C6000 is told to receive in our idle timeslot
+void sfrTestNoteReceived(uint8_t reg51, uint8_t reg5F, uint8_t colourCode); // HR-C6000 received data there
 
 // Main loop: writes the results of a finished test transmission to the event log.
 void sfrTestTick(void);
