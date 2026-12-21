@@ -23,6 +23,9 @@
 #define SKEDS_ADDRESS    (FIELD_DATA_FLASH_ADDRESS + FIELD_SKEDS_OFFSET)       // sector 0, after the waypoints
 #define WAYPOINT_MAGIC   0x31505757UL // "WWP1"
 #define SKED_MAGIC       0x31444B53UL // "SKD1"
+#define POCSAG_RICS_ADDRESS   (FIELD_DATA_FLASH_ADDRESS + FIELD_POCSAG_RICS_OFFSET)   // sector 0, after the skeds
+#define POCSAG_FILTER_ADDRESS (FIELD_DATA_FLASH_ADDRESS + FIELD_POCSAG_FILTER_OFFSET) // sector 0, after the RICs
+#define POCSAG_FILTER_MAGIC   0x31464750UL // "PGF1"
 
 typedef struct
 {
@@ -70,7 +73,10 @@ _Static_assert((FIELD_APRS_REPLIES_OFFSET + (APRS_REPLY_SLOTS * sizeof(aprsReply
 _Static_assert(sizeof(fieldWaypoint_t) == 24U, "waypoint record size (tools/opengd77_coverage.py)");
 _Static_assert((FIELD_WAYPOINTS_OFFSET + (FIELD_WAYPOINT_SLOTS * sizeof(fieldWaypoint_t))) <= FIELD_SKEDS_OFFSET, "waypoints overlap the skeds");
 _Static_assert(sizeof(fieldSked_t) == 16U, "sked record size");
-_Static_assert((FIELD_SKEDS_OFFSET + (FIELD_SKED_SLOTS * sizeof(fieldSked_t))) <= SECTOR_SIZE, "skeds do not fit in sector 0");
+_Static_assert((FIELD_SKEDS_OFFSET + (FIELD_SKED_SLOTS * sizeof(fieldSked_t))) <= FIELD_POCSAG_RICS_OFFSET, "skeds overlap the POCSAG RICs");
+_Static_assert(sizeof(pocsagRicRecord_t) == 16U, "POCSAG RIC record size");
+_Static_assert((FIELD_POCSAG_RICS_OFFSET + (POCSAG_RIC_SLOTS * sizeof(pocsagRicRecord_t))) <= FIELD_POCSAG_FILTER_OFFSET, "POCSAG RICs overlap the filter record");
+_Static_assert((FIELD_POCSAG_FILTER_OFFSET + 16U) <= SECTOR_SIZE, "POCSAG filter record does not fit in sector 0");
 
 // Sector 0 is shared (PACE store + APRS replies): read-modify-write of the whole
 // sector through the SPI flash sector buffer, so the other records are kept.
@@ -228,6 +234,115 @@ void fieldWaypointName(const fieldWaypoint_t *wp, char *buf)
 {
 	memcpy(buf, wp->name, FIELD_WAYPOINT_NAME_LEN);
 	buf[FIELD_WAYPOINT_NAME_LEN] = 0;
+}
+
+// --- POCSAG RICs and filter mode -------------------------------------------------------------
+bool fieldPocsagRicGet(int slot, pocsagRicRecord_t *record)
+{
+	if ((slot < 0) || (slot >= POCSAG_RIC_SLOTS))
+	{
+		return false;
+	}
+
+	SPI_Flash_read((POCSAG_RICS_ADDRESS + (slot * sizeof(pocsagRicRecord_t))), (uint8_t *)record, sizeof(pocsagRicRecord_t));
+	return pocsagRicRecordValid(record);
+}
+
+void fieldPocsagRicSet(int slot, const pocsagRicRecord_t *record)
+{
+	pocsagRicRecord_t rec;
+
+	if ((slot < 0) || (slot >= POCSAG_RIC_SLOTS))
+	{
+		return;
+	}
+
+	if (record != NULL)
+	{
+		rec = *record;
+		rec.magic = POCSAG_RIC_MAGIC;
+	}
+	else
+	{
+		memset(&rec, 0xFF, sizeof(rec));
+	}
+	// Sector 0 read-modify-write (SPI_Flash_write): the other field records are kept
+	SPI_Flash_write((POCSAG_RICS_ADDRESS + (slot * sizeof(pocsagRicRecord_t))), (uint8_t *)&rec, sizeof(rec));
+}
+
+void fieldPocsagRicLoad(pocsagRicRecord_t *list)
+{
+	SPI_Flash_read(POCSAG_RICS_ADDRESS, (uint8_t *)list, (POCSAG_RIC_SLOTS * sizeof(pocsagRicRecord_t)));
+	for (int i = 0; i < POCSAG_RIC_SLOTS; i++)
+	{
+		if (pocsagRicRecordValid(&list[i]) == false)
+		{
+			memset(&list[i], 0, sizeof(list[i])); // no magic: empty
+		}
+	}
+}
+
+int fieldPocsagRicAdd(uint32_t ric, const char *name, int *existing)
+{
+	pocsagRicRecord_t list[POCSAG_RIC_SLOTS];
+	pocsagRicRecord_t rec;
+	int slot;
+
+	fieldPocsagRicLoad(list);
+	slot = pocsagRicMatch(list, ric);
+	if (slot >= 0)
+	{
+		if (existing != NULL)
+		{
+			*existing = slot;
+		}
+		return -2;
+	}
+
+	slot = pocsagRicFindFree(list);
+	if (slot < 0)
+	{
+		return -1;
+	}
+	pocsagRicRecordMake(&rec, ric, name);
+	fieldPocsagRicSet(slot, &rec);
+	return slot;
+}
+
+typedef struct
+{
+	uint32_t magic;
+	uint32_t mode;
+	uint32_t reserved[2];
+} pocsagFilterRecord_t;
+
+_Static_assert(sizeof(pocsagFilterRecord_t) == 16U, "POCSAG filter record size");
+
+pocsagFilterMode_t fieldPocsagFilterGet(void)
+{
+	pocsagFilterRecord_t rec;
+
+	SPI_Flash_read(POCSAG_FILTER_ADDRESS, (uint8_t *)&rec, sizeof(rec));
+	if ((rec.magic == POCSAG_FILTER_MAGIC) && (rec.mode == (uint32_t)POCSAG_FILTER_MINE))
+	{
+		return POCSAG_FILTER_MINE;
+	}
+	return POCSAG_FILTER_ALL; // default, also with erased flash
+}
+
+void fieldPocsagFilterSet(pocsagFilterMode_t mode)
+{
+	pocsagFilterRecord_t rec;
+
+	if (fieldPocsagFilterGet() == mode)
+	{
+		return; // no-op saves do not rewrite sector 0
+	}
+
+	memset(&rec, 0xFF, sizeof(rec));
+	rec.magic = POCSAG_FILTER_MAGIC;
+	rec.mode = (uint32_t)mode;
+	SPI_Flash_write(POCSAG_FILTER_ADDRESS, (uint8_t *)&rec, sizeof(rec));
 }
 
 // --- comms schedules --------------------------------------------------------------------------

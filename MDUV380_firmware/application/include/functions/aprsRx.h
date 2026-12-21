@@ -13,6 +13,8 @@
 #include <stdbool.h>
 #include "functions/aprsRxDecoder.h"
 #include "functions/sstvRx.h"
+#include "functions/pocsagRx.h"
+#include "functions/pocsagRic.h"
 
 #define APRS_RX_HISTORY_SIZE   8U
 #define APRS_RX_STORED_LEN     200U // longer frames are kept truncated (typical APRS frames are < 150 bytes)
@@ -164,6 +166,21 @@ uint32_t aprsRxStqcSerial(void);   // changes when a call is added or the list c
 void aprsRxStqcClear(void);
 // "A1231 C4567", "A1231", "C4567"
 void aprsRxStqcFormat(const aprsRxStqcCall_t *call, char *buf, uint32_t size);
+
+// POCSAG pages (receive only), newest first. Decoded from the same FM RX audio as APRS / DTMF / CW.
+#define APRS_RX_POCSAG_PAGES  2U
+typedef struct
+{
+	uint32_t          ms;    // ticksGetMillis() when received
+	pocsagRxMessage_t page;
+	int8_t            ownSlot; // slot of the RIC in the saved list (functions/pocsagRic.h), -1: not in the list
+	char              ownName[POCSAG_RIC_NAME_LEN + 1];
+} aprsRxPocsag_t;
+uint32_t aprsRxPocsagCount(void);
+const aprsRxPocsag_t *aprsRxPocsagGet(uint32_t index);
+uint32_t aprsRxPocsagSerial(void);   // changes when a page is added or the list cleared
+void aprsRxPocsagClear(void);
+uint16_t aprsRxPocsagLockedBaud(void); // 0: no POCSAG sync at the moment
 
 // SSTV: while on, the RX audio goes to the SSTV decoder only (it borrows the APRS decoder memory)
 void aprsRxSetSstv(bool on, sstvRxPixelCallback_t pixelCallback);

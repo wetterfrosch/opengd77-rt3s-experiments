@@ -233,7 +233,7 @@ void eventLogClear(void)
 
 const char *eventLogTypeName(uint8_t type)
 {
-	static const char *names[EVENT_LOG_TYPE_MAX] = { "SYS", "TX", "RX", "DMR", "APR", "MS<", "MS>", "DTM", "SOS", "SST", "QSO", "NET" };
+	static const char *names[EVENT_LOG_TYPE_MAX] = { "SYS", "TX", "RX", "DMR", "APR", "MS<", "MS>", "DTM", "SOS", "SST", "QSO", "NET", "PGR" };
 
 	return ((type < EVENT_LOG_TYPE_MAX) ? names[type] : "?");
 }

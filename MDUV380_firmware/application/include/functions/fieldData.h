@@ -6,6 +6,7 @@
  *                  0x400 APRS canned replies (12 x 72 bytes, functions/aprsText.h)
  *                  0x800 saved waypoints (8 x 24 bytes)
  *                  0x900 comms schedules / skeds (4 x 16 bytes)
+ *                  0xA00 POCSAG RICs (8 x 16 bytes), 0xA80 POCSAG filter mode (16 bytes)
  *                  Records have their own magic: the rest of sector 0 may still hold old
  *                  GPS log bytes (it is only ever rewritten by read-modify-write), so a slot
  *                  without the magic or out of range reads as empty.
@@ -22,6 +23,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "functions/skedMath.h"
+#include "functions/pocsagRic.h"
 
 #if defined(PLATFORM_MDUV380) || defined(PLATFORM_MD380) || defined(PLATFORM_RT84_DM1701)
 #define HAS_FIELD_TOOLS
@@ -105,6 +107,19 @@ typedef struct
 
 bool fieldSkedGet(int slot, fieldSked_t *sked); // false: empty
 void fieldSkedSet(int slot, const fieldSked_t *sked); // NULL deletes
+
+// --- POCSAG RICs (Decoders > POCSAG > '*'), see functions/pocsagRic.h ---------------------------
+#define FIELD_POCSAG_RICS_OFFSET   0xA00U
+#define FIELD_POCSAG_FILTER_OFFSET 0xA80U
+
+bool fieldPocsagRicGet(int slot, pocsagRicRecord_t *record);     // false: empty
+void fieldPocsagRicSet(int slot, const pocsagRicRecord_t *record); // NULL deletes
+void fieldPocsagRicLoad(pocsagRicRecord_t *list);                 // all POCSAG_RIC_SLOTS records (invalid ones are empty)
+// Saves 'ric' in the first free slot: slot, -1 all slots used, -2 already in the list (slot in *existing)
+int fieldPocsagRicAdd(uint32_t ric, const char *name, int *existing);
+// Not set (erased flash, no record): POCSAG_FILTER_ALL
+pocsagFilterMode_t fieldPocsagFilterGet(void);
+void fieldPocsagFilterSet(pocsagFilterMode_t mode);
 
 // Scratch RAM (CCM) for the field tool screens: only one of them is open at a time
 #define FIELD_SCRATCH_SIZE         128U

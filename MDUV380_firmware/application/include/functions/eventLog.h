@@ -41,6 +41,7 @@ typedef enum
 	EVENT_LOG_SSTV,
 	EVENT_LOG_QSO = 10,                   // "<station> <report>[ OK|RPT|NIL]"
 	EVENT_LOG_NET = 11,                   // "START[ <name>]", "IN <station>", "QUIET <station>", "END <n>"
+	EVENT_LOG_POCSAG = 12,                // "<ric> <text>"
 	EVENT_LOG_TYPE_MAX
 } eventLogType_t;
 
