@@ -13,6 +13,7 @@
  * strictly forbidden (see license.txt).
  */
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "functions/trx.h"
 #include "interfaces/hr-c6000_spi.h"
 #include "user_interface/menuSystem.h"
@@ -59,9 +60,8 @@ static bool decPocsagHex;       // key 6 in that view: the text as hex bytes (to
 int16_t rxStripFrequency(void)
 {
 	char buf[12];
-	uint32_t f = (currentChannelData->rxFreq / 10U); // 100 Hz
 
-	snprintf(buf, sizeof(buf), "%u.%0*u", (unsigned)(f / 10000U), ((f % 10U) ? 4 : 3), (unsigned)((f % 10000U) / ((f % 10U) ? 1U : 10U)));
+	uiFormatFrequency(buf, sizeof(buf), currentChannelData->rxFreq);
 	return (int16_t)(DISPLAY_SIZE_X - 3 - emcomUiText((DISPLAY_SIZE_X - 3), (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1, THEME_ITEM_FG_RX_FREQ, true));
 }
 
@@ -104,24 +104,6 @@ int16_t rxStrip(void)
 	rxStripFrequency();
 	emcomUiDivider(EMCOM_UI_STRIP_Y + EMCOM_UI_STRIP_H);
 	return x;
-}
-
-static void decAge(uint32_t ms, char *buf, size_t size)
-{
-	uint32_t s = (ms / 1000U);
-
-	if (s < 60U)
-	{
-		snprintf(buf, size, "%us", (unsigned)s);
-	}
-	else if (s < 3600U)
-	{
-		snprintf(buf, size, "%um", (unsigned)(s / 60U));
-	}
-	else
-	{
-		snprintf(buf, size, "%uh", (unsigned)(s / 3600U));
-	}
 }
 
 // Empty view: a heading and a hint (on a DMR channel: the radio must be on FM)
@@ -229,7 +211,7 @@ static void decDrawStqc(void)
 		char addr[STQC_MAX_SYMBOLS + 1];
 		char cmd[STQC_MAX_SYMBOLS + 1];
 
-		decAge((now - call->ms), age, sizeof(age));
+		uiFormatAge(age, sizeof(age), ((now - call->ms) / 1000U));
 		aprsRxStqcFormat(call, line, sizeof(line));
 		displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
 		displayPrintCore(4, y, line, FONT_SIZE_1_BOLD, TEXT_ALIGN_LEFT, false);
@@ -948,7 +930,7 @@ static void decDrawPocsagDetail(const aprsRxPocsag_t *p, uint32_t now)
 	size_t len = strlen(text);
 	int16_t y = DEC_LIST_Y;
 
-	decAge((now - p->ms), age, sizeof(age));
+	uiFormatAge(age, sizeof(age), ((now - p->ms) / 1000U));
 	snprintf(line, sizeof(line), "%u F%u %u %c", (unsigned)p->page.ric, (unsigned)p->page.function, (unsigned)p->page.baud, p->page.variant);
 	displayThemeApply(((p->ownSlot >= 0) ? THEME_ITEM_FG_RSSI_BAR : THEME_ITEM_FG_DEFAULT), THEME_ITEM_BG);
 	displayPrintCore(4, y, line, FONT_SIZE_1_BOLD, TEXT_ALIGN_LEFT, false);
@@ -1060,7 +1042,7 @@ static void decDrawPocsag(void)
 		size_t len = strlen(text);
 		size_t cut;
 
-		decAge((now - p->ms), age, sizeof(age));
+		uiFormatAge(age, sizeof(age), ((now - p->ms) / 1000U));
 		if (p->ownSlot >= 0)
 		{
 			// a saved RIC: '*' and its name first (shape, not only colour)

@@ -12,6 +12,7 @@
  * strictly forbidden (see license.txt).
  */
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
 #include "user_interface/uiLocalisation.h"
@@ -70,24 +71,6 @@ static int readability(int dBm, bool dmr)
 	return ((dBm >= -105) ? 5 : ((dBm >= -110) ? 4 : ((dBm >= -115) ? 3 : ((dBm >= -120) ? 2 : 1))));
 }
 
-static int strength(int dBm)
-{
-	int s = (9 + ((dBm + 93) / 6));
-	return ((s < 1) ? 1 : ((s > 9) ? 9 : s));
-}
-
-static void sText(int dBm, char *buf, size_t size)
-{
-	if (dBm > -93)
-	{
-		snprintf(buf, size, "S9+%d", (dBm + 93));
-	}
-	else
-	{
-		snprintf(buf, size, "S%d", strength(dBm));
-	}
-}
-
 static void text(int16_t x, int16_t y, const char *s, ucFont_t font, themeItem_t fg)
 {
 	displayThemeApply(fg, THEME_ITEM_BG);
@@ -135,7 +118,7 @@ static void updateScreenEmcom(void)
 	emcomUiStrip();
 	int16_t x = (int16_t)(2 + emcomUiChip(2, (EMCOM_UI_STRIP_Y + 2), (rx ? "RX" : "IDLE"), (rx ? THEME_ITEM_FG_RSSI_BAR : THEME_ITEM_FG_DECORATION),
 			(rx ? EMCOM_CHIP_SOLID : EMCOM_CHIP_OUTLINE), false) + 4);
-	sText(dBm, buf, sizeof(buf));
+	uiFormatSUnits(buf, sizeof(buf), dBm);
 	x += (int16_t)(emcomUiText(x, (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1_BOLD, THEME_ITEM_FG_HEADER_TEXT, false) + 6);
 	if (rc.active)
 	{
@@ -163,7 +146,7 @@ static void updateScreenEmcom(void)
 	{
 		const rcReport_t *r = &rc.reports[0];
 		int rd = readability(r->avg, r->dmr);
-		int st = strength(r->avg);
+		int st = uiSUnits(r->avg);
 
 		// last report: "5 BY 9" + rating
 		word = ratingWord(rd, &colour);
@@ -191,7 +174,7 @@ static void updateScreenEmcom(void)
 
 			reportTime(o, buf, sizeof(buf));
 			emcomUiText(2, y, buf, FONT_SIZE_1, THEME_ITEM_FG_DECORATION, false);
-			snprintf(buf, sizeof(buf), "%d BY %d", ord, strength(o->avg));
+			snprintf(buf, sizeof(buf), "%d BY %d", ord, uiSUnits(o->avg));
 			emcomUiText(36, y, buf, FONT_SIZE_1_BOLD, THEME_ITEM_FG_DEFAULT, false);
 			snprintf(buf, sizeof(buf), "%ddBm", o->avg);
 			emcomUiText(80, y, buf, FONT_SIZE_1, THEME_ITEM_FG_DECORATION, false);
@@ -236,7 +219,7 @@ static void updateScreen(void)
 	displayFillRect((DISPLAY_SIZE_X - 22), 2, 20, 10, false);
 	displayPrintCore((DISPLAY_SIZE_X - 19), 3, (rx ? "RX" : "--"), FONT_SIZE_1_BOLD, TEXT_ALIGN_LEFT, true);
 
-	sText(dBm, buf, sizeof(buf));
+	uiFormatSUnits(buf, sizeof(buf), dBm);
 	text(2, y, buf, FONT_SIZE_3, (rx ? THEME_ITEM_FG_RSSI_BAR : THEME_ITEM_FG_DECORATION));
 	snprintf(buf, sizeof(buf), "%d dBm", dBm);
 	text(60, (y + 4), buf, FONT_SIZE_1, THEME_ITEM_FG_DEFAULT);
@@ -262,7 +245,7 @@ static void updateScreen(void)
 	{
 		const rcReport_t *r = &rc.reports[0];
 		int rd = readability(r->avg, r->dmr);
-		int st = strength(r->avg);
+		int st = uiSUnits(r->avg);
 
 		snprintf(buf, sizeof(buf), "%d BY %d", rd, st);
 		text(2, y, buf, FONT_SIZE_4, ((rd >= 4) ? THEME_ITEM_FG_RSSI_BAR : ((rd == 3) ? THEME_ITEM_FG_RSSI_BAR_S9P : THEME_ITEM_FG_TX_COUNTER)));
@@ -280,7 +263,7 @@ static void updateScreen(void)
 			char t[8];
 
 			reportTime(o, t, sizeof(t));
-			snprintf(buf, sizeof(buf), "%s  %d BY %d  %d dBm", t, readability(o->avg, o->dmr), strength(o->avg), o->avg);
+			snprintf(buf, sizeof(buf), "%s  %d BY %d  %d dBm", t, readability(o->avg, o->dmr), uiSUnits(o->avg), o->avg);
 			text(2, ry, buf, FONT_SIZE_1, THEME_ITEM_FG_RX_FREQ);
 		}
 	}
@@ -340,7 +323,7 @@ static void sayReport(const rcReport_t *r)
 
 	voicePromptsAppendInteger(rd);
 	voicePromptsAppendString("BY");
-	voicePromptsAppendInteger(strength(r->avg));
+	voicePromptsAppendInteger(uiSUnits(r->avg));
 	voicePromptsAppendPrompt(PROMPT_SILENCE);
 	voicePromptsAppendString((rd >= 4) ? "OK" : ((rd == 3) ? "WEAK" : "POOR"));
 	voicePromptsAppendPrompt(PROMPT_SILENCE);

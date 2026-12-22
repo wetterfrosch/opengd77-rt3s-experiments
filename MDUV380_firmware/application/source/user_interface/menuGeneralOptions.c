@@ -101,8 +101,6 @@ static themeItem_t tileColour(int item, bool onTile)
 {
 	switch (item)
 	{
-		case GENERAL_CHANNELS_ARE_READ_ONLY: // on: channels can not be saved
-			return (settingsIsOptionBitSet(BIT_CHANNELS_ARE_READ_ONLY) ? TILE_WARNING : TILE_NEUTRAL);
 		case GENERAL_OPTIONS_GPS:
 			return ((SETTINGS_GPS_MODE_GET(nonVolatileSettings) >= GPS_MODE_ON) ? TILE_GOOD : TILE_NEUTRAL);
 		default:

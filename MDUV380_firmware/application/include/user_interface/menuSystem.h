@@ -179,7 +179,7 @@ typedef struct
 #define MENU_STRING_WAYPOINTS       (-15)
 #define MENU_STRING_SKED            (-16)
 #define MENU_STRING_KEYPAD_LOCK     (-17) // no menu (menuNum -1): done by menuDisplayMenuList.c
-#define MENU_STRING_PTT_LOCK        (-18)
+#define MENU_STRING_HELP            (-18)
 #define MENU_STRING_GROUP_SIGNAL    (-6)
 #define MENU_STRING_GROUP_DATA      (-7)
 #define MENU_STRING_GROUP_LOCATION  (-8)

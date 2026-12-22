@@ -472,8 +472,8 @@ static themeItem_t tileColour(int item, bool onTile)
 			return (((aprsSettingsCopy.state & APRS_BEACONING_STATE_LOCATION_FROM_GPS) && (SETTINGS_GPS_MODE_GET(nonVolatileSettings) < GPS_MODE_ON)) ?
 					TILE_WARNING : TILE_NEUTRAL);
 #if defined(HAS_APRS_DIGI)
-		case OPTIONS_MENU_APRS_DIGI_MODE: // transmits by itself
-			return ((digiCopy.mode != APRS_DIGI_MODE_OFF) ? TILE_WARNING : TILE_NEUTRAL);
+		case OPTIONS_MENU_APRS_DIGI_MODE:
+			return ((digiCopy.mode != APRS_DIGI_MODE_OFF) ? TILE_GOOD : TILE_NEUTRAL);
 #endif
 		default:
 			return TILE_NEUTRAL;
@@ -491,7 +491,7 @@ static const menuTileRowName_t rowNames[] MENU_TILE_CONST =
 	{ OPTIONS_MENU_APRS_TURN_TIME, "Time" },
 #if defined(HAS_APRS_DIGI)
 	{ OPTIONS_MENU_APRS_DIGI_MODE, "Mode" },
-	{ OPTIONS_MENU_APRS_DIGI_SSID, "Call" },
+	{ OPTIONS_MENU_APRS_DIGI_SSID, "SSID" },
 	{ OPTIONS_MENU_APRS_DIGI_ALIAS, "Alias" },
 	{ OPTIONS_MENU_APRS_DIGI_MAX_N, "Max" },
 	{ OPTIONS_MENU_APRS_DIGI_POWER, "Power" },
@@ -795,33 +795,17 @@ static void updateScreen(bool isFirstRun)
 #if defined(HAS_APRS_DIGI)
 				case OPTIONS_MENU_APRS_DIGI_MODE:
 					leftSide = "Digi mode";
-					snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%s", aprsDigiModeName(digiCopy.mode));
+					{
+						// 6 characters fit on the tile
+						static const char *modes[] = { NULL, "Own", "Fill", "Wide" };
+
+						rightSideConst = ((digiCopy.mode == APRS_DIGI_MODE_OFF) ? currentLanguage->off : modes[digiCopy.mode]);
+					}
 					break;
 
-				case OPTIONS_MENU_APRS_DIGI_SSID:
-					{
-						char call[17];
-
-						leftSide = "Digi call";
-						codeplugGetRadioName(call);
-						call[6] = 0;
-						for (char *c = call; *c; c++)
-						{
-							if (*c == ' ')
-							{
-								*c = 0;
-								break;
-							}
-						}
-						if (digiCopy.ssid != 0U)
-						{
-							snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%s-%u", call, (unsigned)digiCopy.ssid);
-						}
-						else
-						{
-							snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "%s", call);
-						}
-					}
+				case OPTIONS_MENU_APRS_DIGI_SSID: // the callsign is the radio name
+					leftSide = "Digi SSID";
+					snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "-%u", (unsigned)digiCopy.ssid);
 					break;
 
 				case OPTIONS_MENU_APRS_DIGI_ALIAS:
@@ -831,7 +815,7 @@ static void updateScreen(bool isFirstRun)
 
 				case OPTIONS_MENU_APRS_DIGI_MAX_N:
 					leftSide = "Digi max";
-					snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "WIDE%u-%u", (unsigned)digiCopy.maxN, (unsigned)digiCopy.maxN);
+					snprintf(rightSideVar, SCREEN_LINE_BUFFER_SIZE, "WIDE%u", (unsigned)digiCopy.maxN);
 					break;
 
 				case OPTIONS_MENU_APRS_DIGI_POWER:

@@ -9,6 +9,7 @@
  */
 #include <math.h>
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "functions/trx.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
@@ -142,24 +143,6 @@ static void aprsMonUpdate(uint32_t now)
 	}
 }
 
-static void aprsMonAge(uint32_t ms, char *buf, size_t size)
-{
-	uint32_t s = (ms / 1000U);
-
-	if (s < 60U)
-	{
-		snprintf(buf, size, "%us", (unsigned)s);
-	}
-	else if (s < 3600U)
-	{
-		snprintf(buf, size, "%um", (unsigned)(s / 60U));
-	}
-	else
-	{
-		snprintf(buf, size, "%uh", (unsigned)(s / 3600U));
-	}
-}
-
 // Copy up to APRS_MON_CHARS chars of 'text' starting at 'offset' into 'line'
 static void aprsMonSlice(const char *text, uint32_t textLen, uint32_t offset, char *line)
 {
@@ -278,7 +261,7 @@ static void aprsMonDrawFrames(void)
 			break;
 		}
 
-		aprsMonAge((now - f->timeMs), age, sizeof(age));
+		uiFormatAge(age, sizeof(age), ((now - f->timeMs) / 1000U));
 #if defined(HAS_APRS_DIGI)
 		// Fork: digipeater result, before the age
 		if (f->digi != APRS_RX_DIGI_NONE)
@@ -456,7 +439,7 @@ static void aprsMonDrawStations(void)
 			break;
 		}
 
-		aprsMonAge((now - st->lastMs), age, sizeof(age));
+		uiFormatAge(age, sizeof(age), ((now - st->lastMs) / 1000U));
 		if (st->hasPos && hasOwn)
 		{
 			aprsRxFormatDistance(aprsRxDistanceKm(myLat, myLon, st->lat, st->lon), dist, sizeof(dist));
@@ -633,7 +616,7 @@ static void aprsMonDrawRadar(void)
 		aprsMonKeyValue(RADAR_TX, (ty + 13), "DST", dist, THEME_ITEM_FG_DEFAULT);
 		snprintf(buf, sizeof(buf), "%03u", (unsigned)(aprsRxBearingDeg(myLat, myLon, selSt->lat, selSt->lon) + 0.5) % 360U);
 		aprsMonKeyValue(RADAR_TX, (ty + 23), "BRG", buf, THEME_ITEM_FG_DEFAULT);
-		aprsMonAge((now - selSt->lastMs), age, sizeof(age));
+		uiFormatAge(age, sizeof(age), ((now - selSt->lastMs) / 1000U));
 		aprsMonKeyValue(RADAR_TX, (ty + 33), "AGE", age, THEME_ITEM_FG_DEFAULT);
 		if (selSt->speedKmh >= 0)
 		{
@@ -700,7 +683,7 @@ static void aprsMonDrawMessages(void)
 		bool out = (m->kind >= APRS_MSG_OUT_PENDING);
 		bool selected = ((first + b) == aprsMonMsgSelected);
 
-		aprsMonAge((now - m->timeMs), age, sizeof(age));
+		uiFormatAge(age, sizeof(age), ((now - m->timeMs) / 1000U));
 		snprintf(line, sizeof(line), "  %s", m->peer);
 		aprsMonPrintRow(y, line, age, selected);
 
@@ -840,7 +823,7 @@ static void aprsMsgTime(const aprsRxMsgEntry_t *m, uint32_t now, char *clock, si
 {
 	uint32_t ago = ((now - m->timeMs) / 1000U);
 
-	aprsMonAge((now - m->timeMs), age, ageSize);
+	uiFormatAge(age, ageSize, ((now - m->timeMs) / 1000U));
 	if (uiDataGlobal.dateTimeSecs > (86400U + ago))
 	{
 		struct tm t;
