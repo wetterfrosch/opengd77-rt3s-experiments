@@ -1324,6 +1324,9 @@ void menuDecodersSelectView(int stringOffset)
 		case MENU_STRING_DECODER_STQC:
 			decView = DEC_VIEW_STQC;
 			break;
+		case MENU_STRING_DECODER_POCSAG:
+			decView = DEC_VIEW_POCSAG;
+			break;
 		default:
 			break;
 	}

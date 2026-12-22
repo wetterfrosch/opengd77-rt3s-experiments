@@ -184,6 +184,7 @@ typedef struct
 #define MENU_STRING_DECODER_DTMF    (-11)
 #define MENU_STRING_DECODER_CW      (-12)
 #define MENU_STRING_DECODER_STQC    (-13)
+#define MENU_STRING_DECODER_POCSAG  (-14)
 const char *menuItemName(const menuItemNewData_t *item);  // NULL: no name
 void menuItemNamePrompt(const menuItemNewData_t *item);   // voice prompt of the name
 

@@ -747,6 +747,7 @@ static const menuItemNewData_t groupDataItems[] =
 {
 	{ 283, MENU_APRS_RX         },// stringOffset 283 = .aprs_rx field (fork)
 	{ MENU_STRING_DMR_SMS,      MENU_DMR_SMS  },
+	{ MENU_STRING_DECODER_POCSAG, MENU_DECODERS },
 	{ 282, MENU_SSTV            },// stringOffset 282 = .sstv field (fork); saved pictures: '*' on that screen
 	{ MENU_STRING_DECODER_DTMF, MENU_DECODERS },// the Decoders screen, one entry per view
 	{ MENU_STRING_DECODER_CW,   MENU_DECODERS },
@@ -871,6 +872,8 @@ const char *menuItemName(const menuItemNewData_t *item)
 			return "CW";
 		case MENU_STRING_DECODER_STQC:
 			return "STQC";
+		case MENU_STRING_DECODER_POCSAG:
+			return "POCSAG";
 		default:
 			return NULL;
 	}

@@ -102,6 +102,7 @@ static uiIcon_t menuIcon(const menuItemNewData_t *item)
 	{
 		case MENU_STRING_DECODER_CW:   return UI_ICON_CW;
 		case MENU_STRING_DECODER_STQC: return UI_ICON_STQC;
+		case MENU_STRING_DECODER_POCSAG: return UI_ICON_POCSAG;
 		default:                       break;
 	}
 
