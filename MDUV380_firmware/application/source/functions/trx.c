@@ -769,13 +769,22 @@ void trxActivateTx(bool critical)
 
 // The full receive setup of trxActivateRx(), but the transmission carries on: trxIsTransmittingDMR
 // stays set, trxIsTransmitting (cleared by radioSetRx()) is restored, no RSSI/squelch timers.
+//
+// Runs in interrupt context: must not call anything that uses taskENTER_CRITICAL() or osDelay().
+// So no radioSetIF(): AT1846sSetBandWidth() takes a task critical section, FreeRTOS asserts on that
+// in an ISR, and the assert disables interrupts and loops forever (radio frozen, power switch dead).
+// The bandwidth does not change between RX and TX anyway; radioSetRx() sets the 0x30 bandwidth bit.
+//
+// Order: PA off first (the stock burst end), then retune (radioSetFrequency() turns the AT1846S
+// receiver off), then radioSetRx() turns the receiver back on. In trxActivateRx() radioSetIF()
+// does that last step.
 void trxSfrTestFullRx(void)
 {
 	bool wasTransmitting = trxIsTransmitting;
 
-	radioSetRx(currentRadioDevice->trxCurrentBand[TRX_RX_FREQ_BAND]);
+	trxFastDMRTx(false);
 	radioSetFrequency(currentRadioDevice->currentRxFrequency, false);
-	radioSetIF(currentRadioDevice->trxCurrentBand[TRX_RX_FREQ_BAND], currentRadioDevice->currentBandWidthIs25kHz);
+	radioSetRx(currentRadioDevice->trxCurrentBand[TRX_RX_FREQ_BAND]);
 	trxUpdateC6000Calibration();
 
 	trxIsTransmitting = wasTransmitting;
