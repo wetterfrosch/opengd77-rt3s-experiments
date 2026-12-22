@@ -16,6 +16,7 @@
 #include "functions/sound.h"
 #include "interfaces/i2s.h"
 #include "functions/aprsRx.h"
+#include "functions/aprsRxDecode.h"
 #include "functions/aprs.h"
 #include "functions/ticks.h"
 #include "functions/aprsText.h"
@@ -29,7 +30,7 @@
 #if defined(HAS_APRS_RX_MENU) && defined(I2S_APRS_RX)
 // Fork: APRS RX monitor (main menu > APRS RX, or '9' on the RSSI screen):
 // status line + one of the views, cycled with '#': received frames (UP/DOWN select,
-// '*' raw: full TNC2 text + hex dump), stations (distance / bearing / age),
+// '*' decoded: the values in the payload, '*' again raw: full TNC2 text + hex dump), stations (distance / bearing / age),
 // radar (north up, own position in the centre) and APRS messages (the DTMF / CW / STQC
 // decoders: menuDecoders.c, SSTV: menuSSTV.c). '0' clears the current view. GREEN on a message / station:
 // reply / new message (canned texts, editable in Options > APRS, or a text typed on the keypad;
@@ -45,6 +46,10 @@
 #define APRS_MON_BLOCKS         ((DISPLAY_SIZE_Y - APRS_MON_FOOTER_H - APRS_MON_LIST_Y) / APRS_MON_BLOCK_H)
 #define APRS_MON_RAW_LINES      ((DISPLAY_SIZE_Y - APRS_MON_FOOTER_H - APRS_MON_LIST_Y) / FONT_SIZE_1_HEIGHT)
 #define APRS_MON_HEX_PER_LINE   8U
+#define APRS_MON_DEC_Y          (APRS_MON_LIST_Y + FONT_SIZE_1_HEIGHT + 4) // decoded view, under the name
+#define APRS_MON_DEC_ROW_H      9
+#define APRS_MON_DEC_LINES      8U     // 3 px separator and 8 lines above the key bar
+#define APRS_MON_DEC_COL2       13U    // second value of a line starts at this character
 typedef enum
 {
 	APRS_MON_VIEW_FRAMES = 0,
@@ -82,12 +87,15 @@ static aprsMonView_t aprsMonView = APRS_MON_VIEW_FRAMES;
 static char aprsMonStationName[APRS_RX_CALL_LEN]; // selection in the stations / radar views
 static uint32_t aprsMonLastGen = 0;
 static bool aprsMonRawView = false;
+static bool aprsMonDecView = false;    // decoded view (stays set while the raw view is open on top of it)
+static uint32_t aprsMonDecScroll = 0;
+static bool aprsMonDecMore = false;    // lines below the visible ones
 static uint32_t aprsMonSelected = 0;   // 0 = newest
 static uint32_t aprsMonRawScroll = 0;
 static uint32_t aprsMonLastDraw = 0;
-static aprsRxFrame_t aprsMonRawFrame; // copy of the frame shown in raw view: new frames do not change it (issue #35)
+static aprsRxFrame_t aprsMonRawFrame; // copy of the frame shown in decoded / raw view: new frames do not change it (issue #35)
 static bool aprsMonRawGone = false; // that frame has left the history
-static APRS_RX_CCMRAM char aprsMonText[300]; // TNC2 text of the frame shown in raw view (CCM, always written before use)
+static APRS_RX_CCMRAM char aprsMonText[APRS_DECODE_TEXT_LEN]; // decoded / TNC2 text of the frame shown (CCM, always written before use)
 static void aprsMonSetEnabled(bool enable);
 static void aprsMonUpdate(uint32_t now);
 static void aprsMonDraw(void);
@@ -100,6 +108,7 @@ static void aprsMonSetEnabled(bool enable)
 	aprsMonEnabled = enable;
 	aprsMonView = APRS_MON_VIEW_FRAMES;
 	aprsMonRawView = false;
+	aprsMonDecView = false;
 	aprsMonSelected = 0;
 	aprsMonRawScroll = 0;
 	aprsMonStationName[0] = 0;
@@ -121,14 +130,14 @@ static void aprsMonUpdate(uint32_t now)
 
 	if (gen != aprsMonLastGen)
 	{
-		// Keep the same frame selected (and shown in raw view) when new ones arrive
-		if ((aprsMonSelected != 0) || aprsMonRawView)
+		// Keep the same frame selected (and shown in decoded / raw view) when new ones arrive
+		if ((aprsMonSelected != 0) || aprsMonDecView)
 		{
 			aprsMonSelected += (gen - aprsMonLastGen);
 		}
 		if (aprsMonSelected >= aprsRxHistoryCount())
 		{
-			aprsMonRawGone = aprsMonRawView;
+			aprsMonRawGone = aprsMonDecView;
 			aprsMonSelected = ((aprsRxHistoryCount() > 0) ? (aprsRxHistoryCount() - 1) : 0);
 		}
 		aprsMonLastGen = gen;
@@ -324,7 +333,168 @@ static void aprsMonDrawFrames(void)
 		displayThemeResetToDefault();
 	}
 
-	aprsMonFooter("* RAW # VIEW 0 CLR RED EXIT", NULL, THEME_ITEM_FG_DEFAULT);
+	aprsMonFooter("*OPEN #VIEW 0CLR RED EXIT", NULL, THEME_ITEM_FG_DEFAULT);
+}
+
+// Decoded view -------------------------------------------------------------------
+// Copy the selected frame: new ones do not change what is shown (issue #35)
+static bool aprsMonDecOpen(void)
+{
+	const aprsRxFrame_t *f = aprsRxHistoryGet(aprsMonSelected);
+
+	if (f == NULL)
+	{
+		return false;
+	}
+	memcpy(&aprsMonRawFrame, f, sizeof(aprsRxFrame_t));
+	aprsMonRawGone = false;
+	aprsMonDecView = true;
+	aprsMonDecScroll = 0;
+	aprsMonRawScroll = 0;
+	return true;
+}
+
+// Decodes the frame into aprsMonText and adds the values that need more than the frame
+static void aprsMonDecode(aprsRxDecoded_t *d, char *locator, size_t locatorSize, char *dist, size_t distSize)
+{
+	double myLat, myLon;
+
+	aprsRxDecode(&aprsMonRawFrame, d, aprsMonText, sizeof(aprsMonText));
+	locator[0] = 0;
+	dist[0] = 0;
+	if (d->hasPos)
+	{
+		uint8_t buf[8];
+
+		memset(buf, 0, sizeof(buf));
+		coordsToMaidenhead(buf, d->lat, d->lon);
+		snprintf(locator, locatorSize, "%.6s", (char *)buf);
+		if (aprsRxOwnPosition(&myLat, &myLon))
+		{
+			aprsRxFormatDistance(aprsRxDistanceKm(myLat, myLon, d->lat, d->lon), dist, distSize);
+		}
+	}
+}
+
+// One "label value" pair. Two short ones share a line.
+static void aprsMonDecField(const char *label, uint32_t labelLen, const char *value, uint32_t valueLen, themeItem_t colour, uint32_t *line, uint32_t *col)
+{
+	char key[APRS_MON_CHARS + 1];
+	char val[APRS_MON_CHARS + 1];
+	uint32_t len = (labelLen + 1U + valueLen);
+
+	if ((*col != 0U) && ((len > APRS_MON_DEC_COL2) || (*col > (APRS_MON_DEC_COL2 - 1U))))
+	{
+		(*line)++;
+		*col = 0U;
+	}
+
+	if ((*line >= aprsMonDecScroll) && (*line < (aprsMonDecScroll + APRS_MON_DEC_LINES)))
+	{
+		snprintf(key, sizeof(key), "%.*s", (int)labelLen, label);
+		snprintf(val, sizeof(val), "%.*s", (int)valueLen, value);
+		aprsMonKeyValue((int16_t)(3 + (*col ? (APRS_MON_DEC_COL2 * 6U) : 0U)),
+				(int16_t)(APRS_MON_DEC_Y + ((*line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H)), key, val, colour);
+	}
+
+	if (*col != 0U)
+	{
+		(*line)++;
+		*col = 0U;
+	}
+	else
+	{
+		*col = len;
+	}
+}
+
+static void aprsMonDrawDecoded(void)
+{
+	aprsRxDecoded_t d;
+	char locator[8];
+	char dist[12];
+	char text[APRS_MON_CHARS + 1];
+	uint32_t line = 0U;
+	uint32_t col = 0U;
+
+	aprsMonDecode(&d, locator, sizeof(locator), dist, sizeof(dist));
+
+	displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
+	displayPrintCore(3, (APRS_MON_LIST_Y + 2), d.name, FONT_SIZE_1_BOLD, TEXT_ALIGN_LEFT, false);
+	aprsMonChip((int16_t)(DISPLAY_SIZE_X - 2 - (int16_t)((strlen(d.type) * 6) + 4)), (APRS_MON_LIST_Y + 2), d.type,
+			(d.emergency ? THEME_ITEM_FG_TX_COUNTER : THEME_ITEM_FG_RX_FREQ));
+
+	for (const char *f = d.fields; *f != 0; )
+	{
+		const char *value = (strchr(f, APRS_DECODE_FIELD_SEP) + 1);
+		const char *end = strchr(value, '\n');
+
+		aprsMonDecField(f, (uint32_t)(value - f - 1), value, (uint32_t)(end - value),
+				((d.emergency && (strncmp(value, "EMERGENCY", 9) == 0)) ? THEME_ITEM_FG_TX_COUNTER : THEME_ITEM_FG_DEFAULT), &line, &col);
+		f = (end + 1);
+	}
+	if (locator[0])
+	{
+		if (col != 0U)
+		{
+			line++; // position and distance on a line of their own
+			col = 0U;
+		}
+		aprsMonDecField("POS", 3U, locator, strlen(locator), THEME_ITEM_FG_DEFAULT, &line, &col);
+		if (dist[0])
+		{
+			aprsMonDecField("DIST", 4U, dist, strlen(dist), THEME_ITEM_FG_DEFAULT, &line, &col);
+		}
+	}
+	if (col != 0U)
+	{
+		line++;
+	}
+
+	// The comment and all that was not decoded, wrapped, under a line
+	if (d.rest[0])
+	{
+		if ((line > 0U) && (line >= aprsMonDecScroll) && (line < (aprsMonDecScroll + APRS_MON_DEC_LINES)))
+		{
+			displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
+			displayDrawFastHLine(0, (int16_t)(APRS_MON_DEC_Y + ((line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H)), DISPLAY_SIZE_X, true);
+		}
+		displayThemeApply(THEME_ITEM_FG_CHANNEL_CONTACT_INFO, THEME_ITEM_BG);
+
+		for (const char *t = d.rest; *t != 0; )
+		{
+			uint32_t n = strlen(t);
+
+			if (n > APRS_MON_CHARS)
+			{
+				n = APRS_MON_CHARS;
+				while ((n > 0U) && (t[n] != ' '))
+				{
+					n--;
+				}
+				if (n == 0U)
+				{
+					n = APRS_MON_CHARS; // one long word
+				}
+			}
+			if ((line >= aprsMonDecScroll) && (line < (aprsMonDecScroll + APRS_MON_DEC_LINES)))
+			{
+				memcpy(text, t, n);
+				text[n] = 0;
+				displayPrintCore(3, (int16_t)(APRS_MON_DEC_Y + 3 + ((line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H)), text, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+			}
+			line++;
+			t += n;
+			while (*t == ' ')
+			{
+				t++;
+			}
+		}
+	}
+	displayThemeResetToDefault();
+
+	aprsMonDecMore = (line > (aprsMonDecScroll + APRS_MON_DEC_LINES));
+	aprsMonFooter((aprsMonDecMore ? "* RAW  DOWN MORE RED BACK" : "* RAW UP/DN NEXT RED BACK"), NULL, THEME_ITEM_FG_DEFAULT);
 }
 
 // Raw view: TNC2 text lines, a separator, then the hex dump
@@ -379,7 +549,7 @@ static void aprsMonDrawRaw(void)
 		}
 	}
 
-	aprsMonFooter("UP/DN SCROLL  * RED BACK", NULL, THEME_ITEM_FG_DEFAULT);
+	aprsMonFooter("UP/DN SCROLL  RED BACK", NULL, THEME_ITEM_FG_DEFAULT);
 }
 
 // --- Stations / radar helpers -------------------------------------------------------
@@ -1271,6 +1441,7 @@ static void aprsMonEditHandleEvent(uiEvent_t *ev)
 static void aprsMonSetView(aprsMonView_t view)
 {
 	aprsMonRawView = false;
+	aprsMonDecView = false;
 #if defined(APRS_MON_READ_VIEW)
 	aprsMonReadView = false;
 #endif
@@ -1312,7 +1483,7 @@ static void aprsMonDraw(void)
 	aprsRxGetStatus(&st);
 
 	uint32_t unread = aprsRxMessageUnreadCount();
-	const char *title = (aprsMonReplyActive ? "APRS message" : (aprsMonRawView ? "APRS raw" : titles[aprsMonView]));
+	const char *title = (aprsMonReplyActive ? "APRS message" : (aprsMonRawView ? "APRS raw" : (aprsMonDecView ? "APRS decoded" : titles[aprsMonView])));
 
 	displayClearBuf();
 #if defined(HAS_EMCOM_UI)
@@ -1320,7 +1491,7 @@ static void aprsMonDraw(void)
 #endif
 	{
 		// Classic style: the title is centred, the MSG field on the right needs the room of "APRS "
-		if ((unread != 0) && (aprsMonRawView == false))
+		if ((unread != 0) && (aprsMonDecView == false))
 		{
 			title += 5;
 		}
@@ -1390,8 +1561,8 @@ static void aprsMonDraw(void)
 	displayDrawFastHLine(0, (APRS_MON_LIST_Y - 2), DISPLAY_SIZE_X, true);
 	displayThemeResetToDefault();
 
-	// Right of the title: the raw frame position, else unread messages, else the view position
-	if (aprsMonRawView)
+	// Right of the title: the position of the open frame, else unread messages, else the view position
+	if (aprsMonDecView)
 	{
 		if (aprsMonRawGone)
 		{
@@ -1430,6 +1601,10 @@ static void aprsMonDraw(void)
 	else if (aprsMonRawView)
 	{
 		aprsMonDrawRaw();
+	}
+	else if (aprsMonDecView)
+	{
+		aprsMonDrawDecoded();
 	}
 	else
 	{
@@ -1586,6 +1761,37 @@ static void aprsMonBuildPrompt(bool header)
 		{
 			voicePromptsAppendString("HEX");
 		}
+		return;
+	}
+
+	if (aprsMonDecView)
+	{
+		aprsRxDecoded_t d;
+		char locator[8];
+		char dist[12];
+
+		aprsMonDecode(&d, locator, sizeof(locator), dist, sizeof(dist));
+		voicePromptsAppendString(d.name);
+		voicePromptsAppendPrompt(PROMPT_SILENCE);
+		voicePromptsAppendString(d.type);
+		voicePromptsAppendPrompt(PROMPT_SILENCE);
+		for (const char *f = d.fields; *f != 0; )
+		{
+			char item[40];
+			const char *end = strchr(f, '\n');
+
+			snprintf(item, sizeof(item), "%.*s", (int)(end - f), f);
+			*strchr(item, APRS_DECODE_FIELD_SEP) = ' ';
+			voicePromptsAppendString(item);
+			voicePromptsAppendPrompt(PROMPT_SILENCE);
+			f = (end + 1);
+		}
+		if (dist[0])
+		{
+			voicePromptsAppendString(dist);
+			voicePromptsAppendPrompt(PROMPT_SILENCE);
+		}
+		voicePromptsAppendString(d.rest);
 		return;
 	}
 
@@ -1797,7 +2003,7 @@ static bool aprsMonHandleEvent(uiEvent_t *ev)
 	}
 #endif
 
-	if (KEYCHECK_SHORTUP(ev->keys, KEY_GREEN) && (aprsMonRawView == false))
+	if (KEYCHECK_SHORTUP(ev->keys, KEY_GREEN) && (aprsMonDecView == false))
 	{
 		const char *to = NULL;
 
@@ -1830,7 +2036,7 @@ static bool aprsMonHandleEvent(uiEvent_t *ev)
 		return true;
 	}
 
-	if (KEYCHECK_SHORTUP(ev->keys, KEY_1) && (aprsMonRawView == false))
+	if (KEYCHECK_SHORTUP(ev->keys, KEY_1) && (aprsMonDecView == false))
 	{
 		// New message: recipient typed on the keypad, then a text
 		aprsMonReplyTo[0] = 0;
@@ -1894,12 +2100,14 @@ static bool aprsMonHandleEvent(uiEvent_t *ev)
 		{
 			aprsMonRawView = false;
 		}
-		else if ((aprsMonView == APRS_MON_VIEW_FRAMES) && (aprsRxHistoryGet(aprsMonSelected) != NULL))
+		else if (aprsMonDecView)
 		{
-			memcpy(&aprsMonRawFrame, aprsRxHistoryGet(aprsMonSelected), sizeof(aprsRxFrame_t));
-			aprsMonRawGone = false;
 			aprsMonRawView = true;
 			aprsMonRawScroll = 0;
+		}
+		else if (aprsMonView == APRS_MON_VIEW_FRAMES)
+		{
+			aprsMonDecOpen();
 		}
 #if defined(APRS_MON_WAYPOINT)
 		else if ((aprsMonView == APRS_MON_VIEW_STATIONS) || (aprsMonView == APRS_MON_VIEW_RADAR))
@@ -1932,6 +2140,7 @@ static bool aprsMonHandleEvent(uiEvent_t *ev)
 			default:
 				aprsRxHistoryClear();
 				aprsMonRawView = false;
+				aprsMonDecView = false;
 				aprsMonSelected = 0;
 				aprsMonStationName[0] = 0;
 				break;
@@ -1953,6 +2162,32 @@ static bool aprsMonHandleEvent(uiEvent_t *ev)
 			else
 			{
 				aprsMonRawScroll++; // clamped when drawing
+			}
+		}
+		else if (aprsMonDecView)
+		{
+			// First through the lines of this frame, then to the next / previous one
+			if ((dir > 0) && aprsMonDecMore)
+			{
+				aprsMonDecScroll++;
+			}
+			else if ((dir < 0) && (aprsMonDecScroll > 0))
+			{
+				aprsMonDecScroll--;
+			}
+			else if (aprsMonRawGone)
+			{
+				aprsMonDecOpen(); // the frame shown is gone: the oldest one left
+			}
+			else if ((dir < 0) && (aprsMonSelected > 0))
+			{
+				aprsMonSelected--;
+				aprsMonDecOpen();
+			}
+			else if ((dir > 0) && ((aprsMonSelected + 1) < aprsRxHistoryCount()))
+			{
+				aprsMonSelected++;
+				aprsMonDecOpen();
 			}
 		}
 		else if (aprsMonView == APRS_MON_VIEW_MESSAGES)
@@ -1986,10 +2221,22 @@ static bool aprsMonHandleEvent(uiEvent_t *ev)
 			aprsMonStationMove(dir, (aprsMonView == APRS_MON_VIEW_RADAR));
 		}
 	}
-	else if (KEYCHECK_SHORTUP(ev->keys, KEY_RED) && aprsMonRawView)
+	else if (KEYCHECK_SHORTUP(ev->keys, KEY_RED) && aprsMonDecView)
 	{
-		aprsMonRawView = false; // RED leaves the raw view first
+		// RED goes back one step: raw, decoded, list
+		if (aprsMonRawView)
+		{
+			aprsMonRawView = false;
+		}
+		else
+		{
+			aprsMonDecView = false;
+		}
 		header = true;
+	}
+	else if (KEYCHECK_SHORTUP(ev->keys, KEY_GREEN) && aprsMonDecView)
+	{
+		return true; // GREEN has no function here and does not leave the screen
 	}
 	else
 	{

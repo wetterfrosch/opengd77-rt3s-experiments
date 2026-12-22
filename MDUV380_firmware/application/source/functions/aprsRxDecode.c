@@ -14,7 +14,6 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
-#include <stdlib.h>
 #include <math.h>
 #include "functions/aprsRxDecode.h"
 
@@ -480,11 +479,11 @@ static uint32_t weather(fieldWriter_t *w, const char *s, int windDir, int windMp
 	rainDay = roundDiv((rainDay * 254), 100);
 	if (hasRain1)
 	{
-		field(w, "RAIN 1h", "%d.%dmm", (rain1 / 10), (rain1 % 10));
+		field(w, "RAIN/h", "%d.%dmm", (rain1 / 10), (rain1 % 10));
 	}
 	if (hasRain24)
 	{
-		field(w, "24h", "%d.%dmm", (rain24 / 10), (rain24 % 10));
+		field(w, "/24h", "%d.%dmm", (rain24 / 10), (rain24 % 10));
 	}
 	if (hasRainDay)
 	{
@@ -687,6 +686,28 @@ static bool nmeaField(const char *s, uint32_t index, const char **f, uint32_t *l
 	return true;
 }
 
+// "28.05" -> 280 (tenths)
+static int nmeaTenths(const char *s)
+{
+	bool neg = (*s == '-');
+	int v = 0;
+
+	if (neg)
+	{
+		s++;
+	}
+	for (uint32_t i = 0U; (i < 6U) && isDigit(*s); i++)
+	{
+		v = ((v * 10) + (*s++ - '0'));
+	}
+	v *= 10;
+	if ((s[0] == '.') && isDigit(s[1]))
+	{
+		v += (s[1] - '0');
+	}
+	return (neg ? -v : v);
+}
+
 static bool nmeaCoord(const char *s, uint32_t index, uint32_t degDigits, double *out)
 {
 	const char *v, *h;
@@ -740,16 +761,16 @@ static bool nmea(fieldWriter_t *w, aprsRxDecoded_t *d, char *s)
 	{
 		if (nmeaField(s, 7U, &f, &len) && (len > 0U))
 		{
-			field(w, "SPEED", "%dkm/h", (int)((strtod(f, NULL) * 1.852) + 0.5));
+			field(w, "SPEED", "%dkm/h", roundDiv((nmeaTenths(f) * 463), 2500));
 		}
 		if (nmeaField(s, 8U, &f, &len) && (len > 0U))
 		{
-			field(w, "CRS", "%03d", (((int)(strtod(f, NULL) + 0.5)) % 360));
+			field(w, "CRS", "%03d", (roundDiv(nmeaTenths(f), 10) % 360));
 		}
 	}
 	else if (nmeaField(s, 9U, &f, &len) && (len > 0U))
 	{
-		field(w, "ALT", "%dm", (int)floor(strtod(f, NULL) + 0.5));
+		field(w, "ALT", "%dm", roundDiv(nmeaTenths(f), 10));
 	}
 
 	char *star = strchr(s, '*');

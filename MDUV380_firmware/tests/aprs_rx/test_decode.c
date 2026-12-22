@@ -46,13 +46,13 @@ int main(void)
 {
 	// Weather
 	check("APRS", "!5231.20N/01324.60E_270/010g015t041r000p002h87b10132Station Berlin", "WEATHER", ME,
-		"TEMP=5 C;HUM=87%;WIND=270 16km/h;GUST=24km/h;PRESS=1013.2 hPa;RAIN 1h=0.0mm;24h=0.5mm;", "Station Berlin");
+		"TEMP=5 C;HUM=87%;WIND=270 16km/h;GUST=24km/h;PRESS=1013.2 hPa;RAIN/h=0.0mm;/24h=0.5mm;", "Station Berlin");
 	check("APRS", "@221630z5231.20N/01324.60E_.../...g...t-05P123h00b.....L456s004wRSW", "WEATHER", ME,
 		"TEMP=-21 C;HUM=100%;TODAY=31.2mm;SNOW=10cm;LIGHT=456W/m2;TIME=22. 16:30 UTC;", "wRSW");
 	check("APRS", "!5231.20N/01324.60E_000/000g000t032X9.5V", "WEATHER", ME, "TEMP=0 C;WIND=0km/h;GUST=0km/h;", "X9.5V");
 	check("APRS", "=/5L!!<*e7_7P[g015t041", "WEATHER", ME, "TEMP=5 C;WIND=088 58km/h;GUST=24km/h;", "");
 	check("APRS", "_12221630c220s004g005t077r000p000P000h50b09900#123wRSW", "WEATHER", ME,
-		"TIME=22.12. 16:30;TEMP=25 C;HUM=50%;WIND=220 6km/h;GUST=8km/h;PRESS=990.0 hPa;RAIN 1h=0.0mm;24h=0.0mm;TODAY=0.0mm;", "#123wRSW");
+		"TIME=22.12. 16:30;TEMP=25 C;HUM=50%;WIND=220 6km/h;GUST=8km/h;PRESS=990.0 hPa;RAIN/h=0.0mm;/24h=0.0mm;TODAY=0.0mm;", "#123wRSW");
 
 	// Positions
 	check("APRS", "!5231.20N/01324.60E>084/028/A=000200QRV 145.500", "POSITION", ME, "SPEED=52km/h;CRS=084;ALT=61m;", "QRV 145.500");
@@ -75,7 +75,7 @@ int main(void)
 	check("APRS", ")AID #2_5231.20N/01324.60EA gone", "ITEM", "AID #2", "STATE=deleted;FROM=DL1ABC-9;", "gone");
 
 	// Mic-E: 52 31.20N 013 24.60E, 28 kn, 84 deg. Status bits = first 3 characters
-	check("URSQRP", "`)4X\x1E" "l" "p>/`\"4T}QRV 145.500_%", "MIC-E", ME, "STATUS=Off duty;SPEED=52km/h;CRS=084;RADIO=Yaesu FTM-400DR;ALT=61m;", "QRV 145.500");
+	check("URSQ20", "`)4X\x1E" "l" "p>/`\"4T}QRV 145.500_%", "MIC-E", ME, "STATUS=Off duty;SPEED=52km/h;CRS=084;RADIO=Yaesu FTM-400DR;ALT=61m;", "QRV 145.500");
 
 	// Messages
 	check("APRS", ":DL0XYZ-7 :Hallo{12", "MESSAGE", ME, "TO=DL0XYZ-7;NR=12;", "Hallo");
@@ -108,8 +108,8 @@ int main(void)
 
 	// Mic-E emergency, position
 	const char *em = "`)4X\x1E" "l" "p>/";
-	mkFrame(&f, "523QRP", em, 9); aprsRxDecode(&f, &d, text, sizeof(text));
-	good = d.emergency && !strncmp(d.fields, "STATUS\tEMERGENCY\n", 17);
+	mkFrame(&f, "523Q20", em, 9); aprsRxDecode(&f, &d, text, sizeof(text));
+	good = d.emergency && !strncmp(d.fields, "STATUS\tEMERGENCY\n", 17) && (fabs(d.lat - 52.52) < 1e-4) && (fabs(d.lon - 13.41) < 1e-4);
 	printf("%-4s Mic-E emergency %s\n", good ? "OK" : "FAIL", d.type); fails += !good;
 
 	// Longest frame, cut off by the receiver: nothing lost before the mark
@@ -130,7 +130,7 @@ int main(void)
 		if (rand() % 3 == 0) n = rand() % (n + 1);
 		for (int m = rand() % 5; (m > 0) && n; m--) b[rand() % n] = (char)((rand() % 4) ? (32 + rand() % 95) : rand());
 		if (rand() % 4 == 0) while (n < 184) b[n++] = (char)(32 + rand() % 95);
-		mkFrame(&f, ((k & 1) ? "URSQRP" : "523QRP"), b, n);
+		mkFrame(&f, ((k & 1) ? "URSQ20" : "523Q20"), b, n);
 		char guard[APRS_DECODE_TEXT_LEN + 8]; memset(guard, 0x55, sizeof(guard));
 		aprsRxDecode(&f, &d, guard, APRS_DECODE_TEXT_LEN);
 		for (int i = 0; i < 8; i++) good &= (guard[APRS_DECODE_TEXT_LEN + i] == 0x55);
