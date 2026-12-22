@@ -631,8 +631,12 @@ frequency it listens on (`144.800`, the channel / VFO RX frequency). The view
 number sits right in the title bar; `MSG n` takes its place while there are
 unread messages.
 
-* **frames** — last 8 frames; `*` shows the selected one raw (full TNC2
-  line + hex dump),
+* **frames** — last 8 frames; `*` opens the selected one decoded: station,
+  type (`WEATHER`, `MIC-E`, `OBJECT`, `MESSAGE`, `TELEMETRY`...), its values in
+  metric units, locator and distance, and under a line the comment with
+  everything that was not decoded, as received. `UP` / `DOWN` go through a long
+  text, then to the next frame. `*` again shows the frame raw (full TNC2 line +
+  hex dump), `RED` goes back one step,
 * **stations** — last heard stations / objects with distance, bearing, age,
   speed and course,
 * **radar** — north-up plot around your position, auto range; the GPS

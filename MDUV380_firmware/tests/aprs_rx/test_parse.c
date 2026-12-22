@@ -89,6 +89,8 @@ int main(void)
 	check("compressed spec", "APRS", "=/5L!!<*e7>7P[", 14, 1, 49.5, -72.75, 88, 67, NULL);
 	check("object", "APRS", ";LEADER   *092345z4903.50N/07201.75W>088/036", 45, 1, 49.058333, -72.029167, 88, 67, "LEADER");
 	check("item", "APRS", ")AID #2!4903.50N/07201.75WA", 27, 1, 49.058333, -72.029167, -1, -1, "AID #2");
+	check("weather: wind, not speed", "APRS", "!4903.50N/07201.75W_270/010g015t041", 35, 1, 49.058333, -72.029167, -1, -1, NULL);
+	check("weather compressed", "APRS", "=/5L!!<*e7_7P[g015t041", 22, 1, 49.5, -72.75, -1, -1, NULL);
 	check("status (no position)", "APRS", ">Net tonight 20:00", 18, 0, 0, 0, 0, 0, NULL);
 	check("message (no position)", "APRS", ":SP7TQ    :hi{1", 15, 0, 0, 0, 0, 0, NULL);
 
@@ -149,6 +151,15 @@ int main(void)
 				strcmp(msg.text, tp[i].text) == 0 && strcmp(msg.msgId, tp[i].id) == 0 && msg.isAck == tp[i].ack));
 		printf("%-4s 3rd %-30.30s src=%s to=%s text='%s' id=%s ack=%d\n", good ? "OK" : "FAIL", tp[i].info, ok ? p.src : "-", ok ? msg.addressee : "-", ok ? msg.text : "", ok ? msg.msgId : "", ok ? msg.isAck : 0);
 		if (!good) fails++;
+	}
+	{
+		// position of the station inside a third-party frame (station list)
+		aprsRxParsed_t p; aprsRxPosition_t pos;
+		const char *info = "}DL1ABC-9>APRS,TCPIP,DB0IGT-10*:!5231.20N/01324.60E>Test";
+		mkFrame(&f, "DB0IGT", 10, "APRS", info, (int)strlen(info));
+		int good = aprsRxParse(&f, &p) && aprsRxUnwrapThirdParty(&p) && aprsRxParsePosition(&p, &pos) &&
+				(strcmp(pos.name, "DL1ABC-9") == 0) && (fabs(pos.lat - 52.52) < 0.0005) && (fabs(pos.lon - 13.41) < 0.0005);
+		printf("%-4s 3rd: position of the inner station\n", good ? "OK" : "FAIL"); if (!good) fails++;
 	}
 	{
 		// a normal frame is left as it is

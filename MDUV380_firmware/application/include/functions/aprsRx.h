@@ -78,6 +78,8 @@ typedef struct
 	int16_t courseDeg;  // -1: unknown
 	int16_t speedKmh;   // -1: unknown
 	bool    killed;     // object / item deleted
+	bool    compressed;  // compressed position
+	uint16_t commentPos; // info[] index after the position (data extension, comment), 0: no position
 } aprsRxPosition_t;
 
 typedef struct
