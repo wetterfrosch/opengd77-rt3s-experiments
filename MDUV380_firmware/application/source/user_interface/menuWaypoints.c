@@ -237,6 +237,10 @@ static void updateScreen(void)
 	{
 		drawRow(i, (int16_t)(y0 + (i * ROW_H)), fix, lat, lon, &used);
 	}
+	if (ui.mode == WP_MODE_LIST)
+	{
+		menuListEnableDigits();
+	}
 
 	if (emcom)
 	{

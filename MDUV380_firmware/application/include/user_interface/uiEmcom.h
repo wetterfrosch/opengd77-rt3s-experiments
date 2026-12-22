@@ -108,8 +108,12 @@ int16_t emcomUiText(int16_t x, int16_t y, const char *str, ucFont_t font, themeI
 // Small chip around a FONT_SIZE_1 text row at y (10 px high, y - 1 .. y + 8). Returns the width.
 int16_t emcomUiChip(int16_t x, int16_t y, const char *str, themeItem_t colour, emcomChip_t style, bool alignRight);
 int16_t emcomUiKeyValue(int16_t x, int16_t y, const char *key, const char *value, themeItem_t colour); // "KEY value"
-void emcomUiTitle(const char *title, const char *counter); // counter: "3/16", NULL = none
+#define emcomUiTitle(title, counter)   menuDisplayTitleCounter((title), (counter))
 void emcomUiStrip(void);                                   // status strip background (text rows at EMCOM_UI_STRIP_Y + 2)
+// The line below the title, the same on all receive screens: state, level, then what the screen has to say; the receive
+// frequency on the right. In menuDecoders.c (flash after the codec)
+int16_t rxStripFrequency(void);                              // returns the x of the left side of the frequency
+int16_t rxStrip(void);                                       // all of it, returns the x of the free place
 void emcomUiDivider(int16_t y);
 void emcomUiKeyBar(const char *keys);
 void emcomUiConfirmBar(const char *question);              // "<question> GRN YES  ANY NO" (decided on the key release)

@@ -292,38 +292,26 @@ static void emcomRssiScreen(void)
 	char buf[32];
 	int dbm = dBm[RADIO_DEVICE_PRIMARY];
 	int lit = emcomSegments(dbm);
-	uint32_t f = currentChannelData->rxFreq;
 
 	displayClearBuf();
 	menuDisplayTitle(currentLanguage->rssi);
 
-	// frequency / mode strip
-	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
-	displayFillRect(0, MENU_HEADER_HEIGHT, DISPLAY_SIZE_X, 11, false);
-	snprintf(buf, sizeof(buf), "%u.%04u MHz %s", (unsigned)(f / 100000U), (unsigned)((f % 100000U) / 10U),
-			((trxGetMode() == RADIO_MODE_DIGITAL) ? "DMR" : (trxGetBandwidthIs25kHz() ? "FM" : "FMN")));
-	displayThemeApply(THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
-	displayPrintCore(3, (MENU_HEADER_HEIGHT + 2), buf, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+	// mode, squelch, fox hunt; frequency
+	emcomUiStrip();
+	int16_t x = 3;
+	x += (int16_t)(emcomUiText(x, (EMCOM_UI_STRIP_Y + 2), ((trxGetMode() == RADIO_MODE_DIGITAL) ? "DMR" : (trxGetBandwidthIs25kHz() ? "FM" : "FMN")), FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, false) + 6);
 	if (trxGetMode() == RADIO_MODE_ANALOG)
 	{
-		int16_t right = (DISPLAY_SIZE_X - 3);
-#if defined(FOX_HUNT_SUPPORTED)
-		if (foxHuntEnabled)
-		{
-			right = (DISPLAY_SIZE_X - 27);
-		}
-#endif
 		snprintf(buf, sizeof(buf), "SQL%d", currentSquelch());
-		displayPrintCore((int16_t)(right - (strlen(buf) * 6)), (MENU_HEADER_HEIGHT + 2), buf, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+		x += (int16_t)(emcomUiText(x, (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, false) + 6);
 	}
 #if defined(FOX_HUNT_SUPPORTED)
 	if (foxHuntEnabled)
 	{
-		displayThemeApply(THEME_ITEM_FG_RSSI_BAR_S9P, THEME_ITEM_BG);
-		displayFillRect((DISPLAY_SIZE_X - 24), (MENU_HEADER_HEIGHT + 1), 22, 9, false);
-		displayPrintCore((DISPLAY_SIZE_X - 22), (MENU_HEADER_HEIGHT + 2), "FOX", FONT_SIZE_1_BOLD, TEXT_ALIGN_LEFT, true);
+		emcomUiChip(x, (EMCOM_UI_STRIP_Y + 2), "FOX", THEME_ITEM_FG_RSSI_BAR_S9P, EMCOM_CHIP_SOLID, false);
 	}
 #endif
+	rxStripFrequency();
 
 	// readout: dBm (16x32) and S units (8x16)
 	snprintf(buf, sizeof(buf), "%d", dbm);
@@ -444,7 +432,7 @@ static void emcomRssiScreen(void)
 	displayFillRect(0, (DISPLAY_SIZE_Y - 11), DISPLAY_SIZE_X, 11, false);
 	displayThemeApply(THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
 #if defined(FOX_HUNT_SUPPORTED)
-	displayPrintCore(3, (DISPLAY_SIZE_Y - 9), (foxHuntEnabled ? "* RAW  # FOX  0 RST  9 APRS" : "^v SQL * RAW # FOX 9 APRS"), FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+	displayPrintCore(3, (DISPLAY_SIZE_Y - 9), (foxHuntEnabled ? "* RAW # FOX 0 RST 9 APRS" : "^v SQL * RAW # FOX 9 APRS"), FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 #else
 	displayPrintCore(3, (DISPLAY_SIZE_Y - 9), "^v SQL  * RAW", FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 #endif
@@ -953,7 +941,7 @@ static void rssiGraphDraw(int16_t y, int16_t h)
 {
 	const int16_t x = GRAPH_X_POS;
 	const int16_t w = GRAPH_WIDTH;
-	char buf[8];
+
 
 	displayThemeResetToDefault();
 	displayFillRect(0, y, DISPLAY_SIZE_X, h, true);
@@ -1091,9 +1079,12 @@ static void rssiGraphDraw(int16_t y, int16_t h)
 #endif
 
 	// Time span of the whole width, top left (oldest side)
-	rssiHistoryFormatSpan(graphScale, (uint16_t)w, RSSI_UPDATE_COUNTER_RELOAD, buf, sizeof(buf));
+	char span[12];
+	char keys[28];
+	rssiHistoryFormatSpan(graphScale, (uint16_t)w, RSSI_UPDATE_COUNTER_RELOAD, span, sizeof(span));
+	snprintf(keys, sizeof(keys), "1<%s>3%s", span, (foxHuntEnabled ? "" : "  0 CLR")); // with its keys
 	displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-	displayPrintCore((x + 2), (y + 1), buf, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+	displayPrintCore((x + 2), (y + 1), keys, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 
 	displayThemeResetToDefault();
 }

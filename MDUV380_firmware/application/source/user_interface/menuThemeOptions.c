@@ -31,6 +31,7 @@
 #include "user_interface/uiEmcom.h"
 #include "user_interface/uiLocalisation.h"
 #include "user_interface/uiUtilities.h"
+#include "user_interface/menuTiles.h"
 #include "interfaces/wdog.h"
 #include "utils.h"
 
@@ -96,6 +97,29 @@ static void resetColourChannelsData(void);
 
 static menuStatus_t menuOptionsExitCode = MENU_STATUS_SUCCESS;
 
+#if defined(HAS_MENU_TILES)
+// Fork: the tiles of this page, see menuTiles.h
+static const char *tileGreenKey(int item)
+{
+	return "OPEN";
+}
+
+static const menuTile_t pageTilesTable[] MENU_TILE_CONST =
+{
+	{ "Day",    { DAY, MENU_TILE_END } },
+	{ "Night",  { NIGHT, MENU_TILE_END } },
+};
+
+static const menuTiles_t pageTiles MENU_TILE_CONST =
+{
+	.tiles = pageTilesTable,
+	.numTiles = (sizeof(pageTilesTable) / sizeof(pageTilesTable[0])),
+	.picks = (MENU_TILE_BIT(DAY) |
+			MENU_TILE_BIT(NIGHT)),
+	.greenKey = tileGreenKey
+};
+#endif
+
 menuStatus_t menuThemeOptions(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -110,6 +134,7 @@ menuStatus_t menuThemeOptions(uiEvent_t *ev, bool isFirstRun)
 		voicePromptsAppendLanguageString(currentLanguage->menu);
 		voicePromptsAppendPrompt(PROMPT_SILENCE);
 
+		MENU_PAGE_OPEN(&pageTiles);
 		updateScreen(true);
 		return (MENU_STATUS_LIST_TYPE | MENU_STATUS_SUCCESS);
 	}
@@ -119,7 +144,7 @@ menuStatus_t menuThemeOptions(uiEvent_t *ev, bool isFirstRun)
 
 		if (ev->hasEvent)
 		{
-			handleEvent(ev);
+			MENU_PAGE_EVENT(ev, handleEvent);
 		}
 	}
 
@@ -133,16 +158,18 @@ static void updateScreen(bool isFirstRun)
 	const char *leftSide = NULL;// initialize to please the compiler
 
 	displayClearBuf();
-	menuDisplayTitle(currentLanguage->theme_chooser);
+	menuDisplayTitle(MENU_PAGE_TITLE(currentLanguage->theme_chooser));
 
-	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_END_ITERATION_VALUE; i++)
+	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_PAGE_LAST_ITERATION; i++)
 	{
+#if !defined(HAS_MENU_TILES)
 		if (menuDataGlobal.numItems <= (i + 1))
 		{
 			break;
 		}
+#endif
 
-		mNum = menuGetMenuOffset(menuDataGlobal.numItems, i);
+		mNum = MENU_PAGE_ITEM(menuDataGlobal.numItems, i);
 		if (mNum == MENU_OFFSET_BEFORE_FIRST_ENTRY)
 		{
 			continue;
@@ -165,7 +192,7 @@ static void updateScreen(bool isFirstRun)
 
 		snprintf(buf, SCREEN_LINE_BUFFER_SIZE, "%s", leftSide);
 
-		if (i == 0)
+		if (mNum == menuDataGlobal.currentItemIndex)
 		{
 			bool wasPlaying = voicePromptsIsPlaying();
 
@@ -185,6 +212,7 @@ static void updateScreen(bool isFirstRun)
 		menuDisplayEntry(i, mNum, buf, 0, THEME_ITEM_FG_MENU_ITEM, THEME_ITEM_COLOUR_NONE, THEME_ITEM_BG);
 	}
 
+	MENU_PAGE_FINISH();
 	displayRender();
 }
 

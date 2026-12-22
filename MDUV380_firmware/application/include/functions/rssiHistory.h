@@ -14,7 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define RSSI_HISTORY_COLUMNS        160 // max graph width (display width)
+#define RSSI_HISTORY_COLUMNS        150 // width of the graph
 #define RSSI_HISTORY_NUM_SCALES       4
 
 typedef enum

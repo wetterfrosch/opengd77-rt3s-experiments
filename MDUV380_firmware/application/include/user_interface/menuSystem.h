@@ -176,6 +176,10 @@ typedef struct
 #define MENU_STRING_DECODERS      (-3)
 #define MENU_STRING_DMR_SMS       (-4)
 #define MENU_STRING_SSTV_PICTURES (-5)
+#define MENU_STRING_WAYPOINTS       (-15)
+#define MENU_STRING_SKED            (-16)
+#define MENU_STRING_KEYPAD_LOCK     (-17) // no menu (menuNum -1): done by menuDisplayMenuList.c
+#define MENU_STRING_PTT_LOCK        (-18)
 #define MENU_STRING_GROUP_SIGNAL    (-6)
 #define MENU_STRING_GROUP_DATA      (-7)
 #define MENU_STRING_GROUP_LOCATION  (-8)
@@ -189,6 +193,9 @@ const char *menuItemName(const menuItemNewData_t *item);  // NULL: no name
 void menuItemNamePrompt(const menuItemNewData_t *item);   // voice prompt of the name
 
 void menuDisplayTitle(const char *title);
+void menuDisplayTitleCounter(const char *title, const char *counter);
+const char *menuTitleOf(int menuId); // as in the menus, NULL: it is in none
+void menuListEnableDigits(void); // Fork: a list that draws its own rows, numbered from 1: the digits select them
 void menuDisplayEntry(int loopOffset, int focusedItem, const char *entryText, int32_t optStart, themeItem_t fgItem, themeItem_t fgOptItem, themeItem_t bgItem);
 
 // menuGetMenuOffset() return values
@@ -480,6 +487,12 @@ typedef enum
 	QUICKKEY_ACTION_MENU_DECODERS,  // Fork: DTMF / CW / STQC decoders
 	QUICKKEY_ACTION_MENU_DMR_SMS,   // Fork: DMR SMS inbox
 	QUICKKEY_ACTION_MENU_DATA,      // Fork: Data menu (all decoders with icon, name and key)
+	QUICKKEY_ACTION_DECODER_DTMF,   // Fork: the Decoders screen, opened on this view
+	QUICKKEY_ACTION_DECODER_CW,
+	QUICKKEY_ACTION_DECODER_STQC,
+	QUICKKEY_ACTION_MENU_SIGNAL,    // Fork: Signal menu (RSSI, Last heard, ...) as a quick menu
+	// combined branches only. A fixed value, far from those of menu-groups: it is stored in the codeplug
+	QUICKKEY_ACTION_DECODER_POCSAG = 100,
 	QUICKKEY_ACTION_MAX
 } quickkeyAction_t;
 
@@ -538,6 +551,7 @@ extern const menuItemsList_t 	menuDataGroupLocation;
 extern const menuItemsList_t 	menuDataGroupEmergency;
 extern const menuItemsList_t 	menuDataGroupInfo;
 void menuDecodersSelectView(int stringOffset); // MENU_STRING_DECODER_*: the view the Decoders screen opens with
+quickkeyAction_t quickkeyActionForDecoder(int stringOffset); // MENU_STRING_DECODER_*, else QUICKKEY_ACTION_MENU_DECODERS
 #endif
 extern bool lockscreenIsRearming;
 

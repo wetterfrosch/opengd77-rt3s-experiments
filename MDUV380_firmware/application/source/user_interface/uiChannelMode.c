@@ -30,6 +30,7 @@
 #include "functions/blackout.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
+#include "user_interface/menuTiles.h"
 #include "user_interface/uiEmcom.h"
 #include "user_interface/uiLocalisation.h"
 #include "functions/voicePrompts.h"
@@ -2185,6 +2186,52 @@ static void handleDownKey(uiEvent_t *ev)
 
 
 // ---------------------------------------- Quick Menu functions -------------------------------------------------------------------
+#if defined(HAS_MENU_TILES)
+// Fork: the tiles of this page, see menuTiles.h
+static const char *tileGreenKey(int item)
+{
+	return (((item == CH_SCREEN_QUICK_MENU_COPY2VFO) || (item == CH_SCREEN_QUICK_MENU_COPY_FROM_VFO)) ? "DO IT" : NULL);
+}
+
+static themeItem_t tileColour(int item, bool onTile)
+{
+	return ((item == CH_SCREEN_QUICK_MENU_AUDIO_MUTE) ? (uiDataGlobal.QuickMenu.tmpAudioMute ? TILE_WARNING : TILE_GOOD) : TILE_NEUTRAL);
+}
+
+static const menuTileState_t pageState[] MENU_TILE_CONST =
+{
+	{ &uiDataGlobal.QuickMenu, sizeof(uiDataGlobal.QuickMenu) },
+	{ NULL, 0 }
+};
+
+static const menuTile_t pageTilesTable[] MENU_TILE_CONST =
+{
+	{ "Ch>VFO", { CH_SCREEN_QUICK_MENU_COPY2VFO, MENU_TILE_END } },
+	{ "VFO>Ch", { CH_SCREEN_QUICK_MENU_COPY_FROM_VFO, MENU_TILE_END } },
+	{ "FMflt",  { CH_SCREEN_QUICK_MENU_FILTER_FM, MENU_TILE_END } },
+	{ "DMRflt", { CH_SCREEN_QUICK_MENU_FILTER_DMR, MENU_TILE_END } },
+	{ "CCscan", { CH_SCREEN_QUICK_MENU_DMR_CC_SCAN, MENU_TILE_END } },
+	{ "TSflt",  { CH_SCREEN_QUICK_MENU_FILTER_DMR_TS, MENU_TILE_END } },
+	{ "Direct", { CH_SCREEN_QUICK_MENU_TALKAROUND, MENU_TILE_END } },
+	{ "Roam",   { CH_SCREEN_QUICK_MENU_ROAMING, MENU_TILE_END } },
+	{ "Mute",   { CH_SCREEN_QUICK_MENU_AUDIO_MUTE, MENU_TILE_END } },
+};
+_Static_assert(NUM_CH_SCREEN_QUICK_MENU_ITEMS == 9, "a new entry needs a place in pageTilesTable");
+
+static const menuTiles_t pageTiles MENU_TILE_CONST =
+{
+	.tiles = pageTilesTable,
+	.state = pageState,
+	.numTiles = (sizeof(pageTilesTable) / sizeof(pageTilesTable[0])),
+	.toggles = (MENU_TILE_BIT(CH_SCREEN_QUICK_MENU_DMR_CC_SCAN) |
+			MENU_TILE_BIT(CH_SCREEN_QUICK_MENU_FILTER_DMR_TS) |
+			MENU_TILE_BIT(CH_SCREEN_QUICK_MENU_TALKAROUND) |
+			MENU_TILE_BIT(CH_SCREEN_QUICK_MENU_AUDIO_MUTE)),
+	.colour = tileColour,
+	.greenKey = tileGreenKey
+};
+#endif
+
 menuStatus_t uiChannelModeQuickMenu(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -2217,6 +2264,7 @@ menuStatus_t uiChannelModeQuickMenu(uiEvent_t *ev, bool isFirstRun)
 		voicePromptsAppendPrompt(PROMPT_SILENCE);
 		voicePromptsAppendPrompt(PROMPT_SILENCE);
 
+		MENU_PAGE_OPEN(&pageTiles);
 		updateQuickMenuScreen(true);
 		return (MENU_STATUS_LIST_TYPE | MENU_STATUS_SUCCESS);
 	}
@@ -2226,7 +2274,7 @@ menuStatus_t uiChannelModeQuickMenu(uiEvent_t *ev, bool isFirstRun)
 
 		if ((ev->hasEvent) || (menuDataGlobal.menuOptionsTimeout > 0))
 		{
-			handleQuickMenuEvent(ev);
+			MENU_PAGE_EVENT(ev, handleQuickMenuEvent);
 		}
 	}
 
@@ -2281,13 +2329,13 @@ static void updateQuickMenuScreen(bool isFirstRun)
 
 
 	displayClearBuf();
-	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, currentLanguage->quick_menu);
+	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, MENU_PAGE_TITLE(currentLanguage->quick_menu));
 
-	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_END_ITERATION_VALUE; i++)
+	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_PAGE_LAST_ITERATION; i++)
 	{
 		if ((settingOption == false) || (i == 0))
 		{
-			mNum = menuGetMenuOffset(NUM_CH_SCREEN_QUICK_MENU_ITEMS, i);
+			mNum = MENU_PAGE_ITEM(NUM_CH_SCREEN_QUICK_MENU_ITEMS, i);
 			if (mNum == MENU_OFFSET_BEFORE_FIRST_ENTRY)
 			{
 				continue;
@@ -2386,7 +2434,7 @@ static void updateQuickMenuScreen(bool isFirstRun)
 				snprintf(buf, SCREEN_LINE_BUFFER_SIZE, "%s", (rightSideVar[0] ? rightSideVar : rightSideConst));
 			}
 
-			if (i == 0)
+			if (mNum == menuDataGlobal.currentItemIndex)
 			{
 				if (!isFirstRun && (menuDataGlobal.menuOptionsSetQuickkey == 0))
 				{
@@ -2454,6 +2502,7 @@ static void updateQuickMenuScreen(bool isFirstRun)
 		}
 	}
 
+	MENU_PAGE_FINISH();
 	displayRender();
 }
 

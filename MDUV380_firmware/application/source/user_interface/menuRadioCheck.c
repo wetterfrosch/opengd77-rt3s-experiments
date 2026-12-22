@@ -137,19 +137,19 @@ static void updateScreenEmcom(void)
 			(rx ? EMCOM_CHIP_SOLID : EMCOM_CHIP_OUTLINE), false) + 4);
 	sText(dBm, buf, sizeof(buf));
 	x += (int16_t)(emcomUiText(x, (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1_BOLD, THEME_ITEM_FG_HEADER_TEXT, false) + 6);
-	snprintf(buf, sizeof(buf), "%ddBm", dBm);
-	emcomUiText(x, (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, false);
 	if (rc.active)
 	{
 		uint32_t ds = ((ticksGetMillis() - rc.start) / 100U);
 
 		snprintf(buf, sizeof(buf), "%u.%us", (unsigned)(ds / 10U), (unsigned)(ds % 10U));
-		emcomUiText((DISPLAY_SIZE_X - 3), (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1, THEME_ITEM_FG_RSSI_BAR, true);
+		emcomUiText(x, (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1, THEME_ITEM_FG_RSSI_BAR, false);
 	}
 	else
 	{
-		emcomUiText((DISPLAY_SIZE_X - 3), (EMCOM_UI_STRIP_Y + 2), ((trxGetMode() == RADIO_MODE_DIGITAL) ? "DMR" : "FM"), FONT_SIZE_1, THEME_ITEM_FG_DECORATION, true);
+		snprintf(buf, sizeof(buf), "%ddBm", dBm);
+		emcomUiText(x, (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, false);
 	}
+	rxStripFrequency();
 
 	if (rc.count == 0U)
 	{
