@@ -302,7 +302,11 @@ static bool quickkeyValueIsEmpty(uint16_t value)
 
 static const char *quickkeyMenuTitle(int menuId)
 {
-	const menuItemsList_t *lists[] = { &menuDataMainMenu, &menuDataOptions, &menuDataContact };
+	const menuItemsList_t *lists[] = { &menuDataMainMenu, &menuDataOptions, &menuDataContact,
+#if defined(HAS_SSTV_MENU)
+			&menuDataGroupSignal, &menuDataGroupData, &menuDataGroupLocation, &menuDataGroupEmergency, &menuDataGroupInfo
+#endif
+	};
 
 	for (int l = 0; l < (int)(sizeof(lists) / sizeof(lists[0])); l++)
 	{

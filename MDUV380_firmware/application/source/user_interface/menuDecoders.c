@@ -1310,6 +1310,28 @@ static void decExitCallback(void *data)
 	aprsRxSetMonitor(false);
 }
 
+// Fork: the Data menu has one entry per decoder
+void menuDecodersSelectView(int stringOffset)
+{
+	switch (stringOffset)
+	{
+		case MENU_STRING_DECODER_DTMF:
+			decView = DEC_VIEW_DTMF;
+			break;
+		case MENU_STRING_DECODER_CW:
+			decView = DEC_VIEW_CW;
+			break;
+		case MENU_STRING_DECODER_STQC:
+			decView = DEC_VIEW_STQC;
+			break;
+		case MENU_STRING_DECODER_POCSAG:
+			decView = DEC_VIEW_POCSAG;
+			break;
+		default:
+			break;
+	}
+}
+
 menuStatus_t menuDecoders(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -1445,6 +1467,13 @@ menuStatus_t menuDecoders(uiEvent_t *ev, bool isFirstRun)
 }
 
 #else
+#if defined(HAS_SSTV_MENU)
+void menuDecodersSelectView(int stringOffset)
+{
+	UNUSED_PARAMETER(stringOffset);
+}
+#endif
+
 menuStatus_t menuDecoders(uiEvent_t *ev, bool isFirstRun)
 {
 	UNUSED_PARAMETER(ev);
