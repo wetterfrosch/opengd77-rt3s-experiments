@@ -479,6 +479,7 @@ typedef enum
 	QUICKKEY_ACTION_MENU_SKED,      // Fork: comms schedule
 	QUICKKEY_ACTION_MENU_DECODERS,  // Fork: DTMF / CW / STQC decoders
 	QUICKKEY_ACTION_MENU_DMR_SMS,   // Fork: DMR SMS inbox
+	QUICKKEY_ACTION_MENU_DATA,      // Fork: Data menu (all decoders with icon, name and key)
 	QUICKKEY_ACTION_MAX
 } quickkeyAction_t;
 
