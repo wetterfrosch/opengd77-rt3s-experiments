@@ -42,14 +42,17 @@ One exception, on the owner's request: `rssi-history-graph` (signal graph on the
 - **Stored quickkeys keep working.** Do not change existing values of `enum MENU_SCREENS` (IDs up to 31 are stored),
   of `quickkeyAction_t`, or the entry positions in the option lists and `CH_DETAILS_*`. New values go at the end.
 - **Rx and Tx frequency are separate tiles**, each moves alone (asked for; before, Tx went along). Shifts: their own value.
+- **The main screen stays exactly as in the original, no differences** (last reception instead of POS was tried and reverted).
+  `uiEmcom.c` differs from `main` only by `emcomUiTitle()`, which the menus used.
 - **KISS.** One place for each idea; look for something that exists before adding a function.
 - **RAM and flash are scarce.** Measure both after each change.
-- **The user guide is `menu-guide.md`.** Its tables have the texts of `menuHelp.c`; a new entry or text belongs in both.
+- **The user guide is `menu-guide.md`** (also `menu-quickref.md`, `menu-tree.md`). Its tables have the texts of `menuHelp.c`; a new entry or text belongs in both.
 
 ## How it is built
 
 - `tileColour()` of a page: the colour of each value (`TILE_GOOD`, `TILE_WARNING`, `TILE_FAULT`).
-- `mainMenuItems[]` and `group...Items[]` in `menuSystem.c`: the entries of each menu.
+- `mainMenuItems[]` and `group...Items[]` in `menuSystem.c`: the entries of each menu. All 12 places of the main menu are used.
+  RSSI is only there (`0`), not in a group. Zones and contacts in one menu was tried and reverted.
 - `menuTiles.c` / `.h`: geometry, soft keys, and the engine of the settings pages. The order of the entries is
   1 .. 9, 0, *, #. A page keeps its own code for each entry and has a table `pageTilesTable[]` (Channel details: `tilesFM[]`,
   `tilesDMR[]`). A new entry must get a place in the table; a `_Static_assert` on the number of entries reminds of it.
@@ -60,7 +63,7 @@ One exception, on the owner's request: `rssi-history-graph` (signal graph on the
 - `tileRange()` of a page: position of a frequency in its band, for the slider (too many values to step through).
 - `menuHelp.c`: all help texts. A new entry of a page needs its text at the same place as in the enum of the page, with the same
   `#if`; a new menu needs a line in `menus[]`.
-- `uiFormat.c`: age, duration, S units and frequency as text, for all screens. Use these, do not write another one.
+- `uiFormat.c`: age, duration, S units and frequency as text, for all screens but the main screen. Use these, do not write another one.
 - `rowNames[]` of a page: the short names on the second pages, by entry. `noKnob`: entries the knob does not set. `picks`: entries whose key does what `GREEN` does.
 - `tileNames[]` in `menuDisplayMenuList.c`: short names of menu entries, 6 characters. The full name is below the tiles.
 - `menuTiles.c`, the tables, and the pages Channel details, Contact details, Quickkeys and Themes are after the codec
@@ -75,8 +78,8 @@ One exception, on the owner's request: `rssi-history-graph` (signal graph on the
 
 | | upstream main | this branch |
 |---|---|---|
-| Main RAM free | 6120 | 4968 |
-| Flash free below the codec (`0x807537C`) | 16564 | 26972 |
+| Main RAM free | 6120 | 4976 |
+| Flash free below the codec (`0x807537C`) | 16564 | 27028 |
 
 About 930 bytes of the RAM are the history of the RSSI graph, the menu itself needs about 200.
 
@@ -93,7 +96,7 @@ About 930 bytes of the RAM are the history of the RSSI graph, the menu itself ne
 
 ## Assumptions, not confirmed by the owner
 
-- Signal as a quick menu, and RSSI on `0` of the main menu, were chosen by the AI.
+- *Rx log* as the name of the group (`MENU_GROUP_SIGNAL` in the code), and that it is a quick menu, were chosen by the AI.
 - The grouping of the settings pages, and which settings get a warning colour, are the AI's.
 - The short names and the icons of Waypoints and Sked are the AI's choice.
 - He has no GPS. Nothing here has been tried on the radio yet; the menus were run in an ARM emulator (Unicorn) key by key.

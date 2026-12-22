@@ -416,7 +416,7 @@ static void updateScreen(bool isFirstRun)
 			break;
 #if defined(HAS_SSTV_MENU)
 		case MENU_GROUP_SIGNAL:
-			mName = "Signal";
+			mName = "Rx log";
 			break;
 		case MENU_GROUP_DATA:
 			mName = "Data";

@@ -834,7 +834,6 @@ const menuItemsList_t menuDataMainMenu =
 // Fork: main menu groups
 static const menuItemNewData_t groupSignalItems[] =
 {
-	{   4, MENU_RSSI_SCREEN     },
 	{   7, MENU_LAST_HEARD      },
 	{ 288, MENU_RADIO_CHECK     },// stringOffset 288 = .radio_check field (fork)
 	{ 287, MENU_COVERAGE        },// stringOffset 287 = .coverage field (fork)
@@ -972,7 +971,7 @@ const char *menuItemName(const menuItemNewData_t *item)
 		case MENU_STRING_HELP:
 			return "Help";
 		case MENU_STRING_GROUP_SIGNAL:
-			return "Signal";
+			return "Rx log";
 		case MENU_STRING_GROUP_DATA:
 			return "Data";
 		case MENU_STRING_GROUP_LOCATION:

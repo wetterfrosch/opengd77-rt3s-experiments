@@ -37,7 +37,7 @@ Read `docs/menu-notes.md` (design rules of the owner) before changing a screen.
 | POCSAG | Data, key 3, tile and icon of its own | a view of the Decoders screen (`MENU_DECODERS`), opened by `menuDecodersSelectView()` |
 | APRS digipeater | Options > APRS, tile `#` *Digi* with six settings: mode, SSID, alias, max, power, rate | the last free tile of that page; entries at the end of the enum, after them nothing else; `MENU_TILE_ROWS_MAX` 6 |
 | APRS decoded view | `*` on a frame of APRS RX | title right: `DATA n/m` |
-| RSSI graph | Signal > RSSI, no entry of its own | keys `1` / `3` time span, `0` clear on that screen |
+| RSSI graph | main menu `0` (RSSI), no entry of its own | keys `1` / `3` time span, `0` clear on that screen |
 | DMR test | none, started by the channel name | nothing |
 
 Keys on the POCSAG screen: `*` RIC list, `3` debug view, `5` page in full, `0` clear, `#` next decoder, up / down scroll.

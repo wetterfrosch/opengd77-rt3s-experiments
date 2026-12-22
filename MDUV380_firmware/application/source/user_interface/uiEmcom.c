@@ -19,7 +19,6 @@
 #include <math.h>
 #include <string.h>
 #include "user_interface/uiGlobals.h"
-#include "user_interface/uiFormat.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
 #include "user_interface/uiLocalisation.h"
@@ -498,13 +497,6 @@ bool emcomScreenActive(void)
 	return ((root == UI_CHANNEL_MODE) && channelAllowed);
 }
 
-static struct
-{
-	uint32_t freq;
-	uint32_t ms;                        // 0: none
-	int16_t  dBm;
-} lastRx;
-
 static emcomState_t currentState(void)
 {
 	if (isTransmittingIgnoringAPRSBeaconing())
@@ -979,19 +971,28 @@ static int dbmToSegments(int dBm)
 
 void emcomDrawRssi(int dBm)
 {
-	if (currentState() == ST_RX) // the strongest level of the reception, see drawEmcomRows()
-	{
-		uint32_t now = ticksGetMillis();
-
-		if ((lastRx.freq != currentChannelData->rxFreq) || ((now - lastRx.ms) > 2000U) || (dBm > lastRx.dBm))
-		{
-			lastRx.dBm = (int16_t)dBm;
-		}
-		lastRx.freq = currentChannelData->rxFreq;
-		lastRx.ms = (now | 1U);
-	}
-
 	emcomDrawBar((dbmToSegments(dBm) * 5), false);
+}
+
+static void sUnits(int dBm, char *buf, size_t size)
+{
+	if (dBm >= SMETER_S9)
+	{
+		int over = (dBm - SMETER_S9);
+		if (over >= 10)
+		{
+			snprintf(buf, size, "S9+%d", ((over / 10) * 10));
+		}
+		else
+		{
+			snprintf(buf, size, "S9");
+		}
+	}
+	else
+	{
+		int s = ((dBm - SMETER_S0) / 4);
+		snprintf(buf, size, "S%d", CLAMP(s, 0, 9));
+	}
 }
 
 // --- body -----------------------------------------------------------------------------------
@@ -1371,7 +1372,7 @@ static void drawRxPanel(bool showDistanceRow, const emcomPositionDisplay_t *posi
 
 	snprintf(buf, sizeof(buf), "%ddBm", dBm);
 	text(2, EMCOM_PANEL_LARGE_Y1, buf, FONT_SIZE_3, pal->rx, false);
-	uiFormatSUnits(buf, sizeof(buf), dBm);
+	sUnits(dBm, buf, sizeof(buf));
 	text((DISPLAY_SIZE_X - 2), EMCOM_PANEL_LARGE_Y1, buf, FONT_SIZE_3, pal->rx, true);
 
 	if (currentChannelData->rxTone != CODEPLUG_CSS_TONE_NONE)
@@ -1609,6 +1610,24 @@ static void drawTxRows(const emcomLayout_t *layout, int remaining)
 	}
 }
 
+static void ageString(uint32_t ms, char *buf, size_t size)
+{
+	uint32_t s = (ms / 1000U);
+
+	if (s < 60U)
+	{
+		snprintf(buf, size, "%us", (unsigned)s);
+	}
+	else if (s < 3600U)
+	{
+		snprintf(buf, size, "%um", (unsigned)(s / 60U));
+	}
+	else
+	{
+		snprintf(buf, size, "%uh", (unsigned)(s / 3600U));
+	}
+}
+
 static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDisplay_t *position)
 {
 	char buf[28];
@@ -1682,19 +1701,7 @@ static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDispla
 	}
 	else
 	{
-		// no position: the last reception on this channel
-		if ((lastRx.ms != 0U) && (lastRx.freq == currentChannelData->rxFreq))
-		{
-			char age[8];
-
-			uiFormatAge(age, sizeof(age), ((now - lastRx.ms) / 1000U));
-			snprintf(buf, sizeof(buf), "%ddBm %s ago", lastRx.dBm, age);
-			keyValue(2, y2, "LAST RX", buf, pal->fg);
-		}
-		else
-		{
-			keyValue(2, y2, "LAST RX", "none yet", pal->mut);
-		}
+		keyValue(2, y2, "POS", "no fix / location", pal->mut);
 	}
 
 	// Last heard: DMR station, else the last APRS station
@@ -1705,7 +1712,7 @@ static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDispla
 
 		getCallsignOnly(call, (((LinkHead->talkerAlias[0] != 0) && (strncmp(LinkHead->contact, "ID:", 3) == 0)) ? LinkHead->talkerAlias : LinkHead->contact));
 		call[12] = 0;
-		uiFormatAge(age, sizeof(age), ((now - LinkHead->time) / 1000U));
+		ageString((now - LinkHead->time), age, sizeof(age));
 		snprintf(buf, sizeof(buf), "%s %s", call, age);
 		keyValue(2, y3, "LH", buf, pal->fg);
 	}
@@ -1715,7 +1722,7 @@ static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDispla
 		const aprsRxStation_t *st = aprsRxStationGet(0);
 		char age[8];
 
-		uiFormatAge(age, sizeof(age), ((now - st->lastMs) / 1000U));
+		ageString((now - st->lastMs), age, sizeof(age));
 		if (position->aprsDistanceVisible)
 		{
 			snprintf(buf, sizeof(buf), "%s %s %s", st->name, position->aprsDistance, age);
