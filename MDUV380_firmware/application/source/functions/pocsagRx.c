@@ -151,13 +151,6 @@ static uint32_t scopeFill;
 #define POCSAG_SCOPE_TRIGGER  300U    // default |sample| that starts a triggered capture (UP / DOWN in the debug view)
 #define POCSAG_SCOPE_AFTER    140U    // samples kept after the trigger (20 before it)
 static uint16_t scopeTrigger = POCSAG_SCOPE_TRIGGER;
-// Debug: histogram of the distances between zero crossings of the audio (in samples). A data signal puts its peaks on
-// whole multiples of the bit length (1200 baud: 6.7, 512 baud: 15.6), a noise signal does not.
-static uint8_t ivHist[POCSAG_RX_IV_BINS];
-static float ivLp, ivMean, ivEnv;
-static bool ivPos, ivHave;
-static uint16_t ivCount;
-static volatile bool ivGate;
 static uint32_t dbgWindowCount;
 static uint16_t dbgPeak;
 static int32_t dbgSum;
@@ -795,13 +788,17 @@ static void channelInit(pocsagChannel_t *c, uint16_t baud, uint32_t variant)
 	c->state = CH_SEARCH;
 }
 
+// Variant 'J' (edge template) is only built into the host tests: the firmware decodes 1200 baud with 'A'.
+#ifdef POCSAG_RX_TEST_TABLE
 static const float corrTemplate[POCSAG_CORR_LEN] =
 {
 	0.224f, 0.194f, 0.101f, 0.020f, -0.073f, -0.119f, -0.101f, -0.313f, -0.414f, 0.145f, 0.546f, 0.346f, 0.164f, 0.026f, -0.155f, -0.237f, -0.237f
 };
 static int16_t corrHist[POCSAG_CORR_LEN]; // the last samples, oldest first
+#endif
 static float   corrValue;                 // match of the newest samples with the template (about 8 samples late)
 
+#ifdef POCSAG_RX_TEST_TABLE
 static void corrPush(int16_t raw)
 {
 	float sum = 0.0f;
@@ -817,6 +814,9 @@ static void corrPush(int16_t raw)
 	}
 	corrValue = sum;
 }
+#else
+#define corrPush(raw) ((void)(raw))
+#endif
 
 static void channelSample(pocsagChannel_t *c, float x)
 {
@@ -955,113 +955,16 @@ static void channelSample(pocsagChannel_t *c, float x)
 	}
 }
 
-static void ivSample(float x)
-{
-	float z, az, thr;
-	bool cross = false;
-
-	ivLp += (0.6f * (x - ivLp));        // takes the hiss of the FM noise away
-	ivMean += (0.002f * (ivLp - ivMean)); // slow DC removal (about 60 ms)
-	z = ivLp - ivMean;
-	az = (z < 0.0f) ? -z : z;
-	ivEnv += (0.004f * (az - ivEnv));
-	if (ivCount < 1000U)
-	{
-		ivCount++;
-	}
-	if ((ivGate == false) || (ivEnv < 300.0f))
-	{
-		ivHave = false;
-		return;
-	}
-	thr = 0.3f * ivEnv;
-	if (ivPos)
-	{
-		if (z < -thr)
-		{
-			ivPos = false;
-			cross = true;
-		}
-	}
-	else if (z > thr)
-	{
-		ivPos = true;
-		cross = true;
-	}
-	if (cross)
-	{
-		if (ivHave && (ivCount < POCSAG_RX_IV_BINS))
-		{
-			if (ivHist[ivCount] == 255U)
-			{
-				for (uint32_t k = 0U; k < POCSAG_RX_IV_BINS; k++)
-				{
-					ivHist[k] >>= 1;
-				}
-			}
-			ivHist[ivCount]++;
-		}
-		ivHave = true;
-		ivCount = 0U;
-	}
-}
-
-uint8_t pocsagRxIntervalBin(uint32_t bin)
-{
-	return (bin < POCSAG_RX_IV_BINS) ? ivHist[bin] : 0U;
-}
-
-void pocsagRxIntervalReset(void)
-{
-	memset(ivHist, 0, sizeof(ivHist));
-}
-
-void pocsagRxIntervalGate(bool on)
-{
-	ivGate = on;
-}
-
-// Baud rate of the first clear peak of the histogram, 0 if there is none
-uint16_t pocsagRxIntervalEstimate(void)
-{
-	uint32_t m = 0U;
-
-	for (uint32_t k = 2U; k < POCSAG_RX_IV_BINS; k++)
-	{
-		if (ivHist[k] > m)
-		{
-			m = ivHist[k];
-		}
-	}
-	if (m < 20U)
-	{
-		return 0U;
-	}
-	for (uint32_t b = 2U; b < (POCSAG_RX_IV_BINS - 1U); b++)
-	{
-		if (((uint32_t)ivHist[b] * 10U >= (m * 4U)) && (ivHist[b] >= ivHist[b - 1U]) && (ivHist[b] >= ivHist[b + 1U]))
-		{
-			uint32_t num = 0U, den = 0U;
-
-			for (uint32_t k = ((b > 2U) ? (b - 1U) : 2U); k <= (b + 1U); k++)
-			{
-				num += (k * ivHist[k]);
-				den += ivHist[k];
-			}
-			return (uint16_t)(((POCSAG_RX_SAMPLE_RATE * den) + (num / 2U)) / num);
-		}
-	}
-	return 0U;
-}
-
 void pocsagRxInit(pocsagRxCallback_t cb)
 {
 	// The wildcard table: baud rate and audio path compensation.
 	//   0 'A' plain   1 'B' high pass + de-emphasis 500 Hz undone   2 'C' high pass + de-emphasis 260 Hz undone
 	//   3 'D' high pass 600 Hz undone   4 'E' high pass 1 kHz undone   5 'F' 2 kHz (no de-emphasis)   6 'G' / 7 'H' pulse at every edge (two thresholds)   8 'J' match with the shape of an edge
 	// 512 baud survives the voice path well (long bits), the faster ones need the compensation.
-	// One channel only in the firmware: every channel costs about 160 bytes of the scarce RAM. The others stay in the code for experiments.
+	// One channel only in the firmware: every channel costs about 200 bytes of the scarce RAM. The others stay in the code for experiments.
+#ifdef POCSAG_RX_TEST_TABLE
 	memset(corrHist, 0, sizeof(corrHist));
+#endif
 	corrValue = 0.0f;
 	static const struct { uint16_t baud; uint8_t variant; } table[POCSAG_CHANNELS] =
 	{
@@ -1070,11 +973,10 @@ void pocsagRxInit(pocsagRxCallback_t cb)
 		{ 1200U, 0U }, { 1200U, 1U },
 		{ 1600U, 0U }, { 1600U, 2U } // FLEX: only the sync pattern is looked for
 #else
-		// Field tests (RT3S): 512 baud, and with the HR-C6000 filter open the audio is a
-		// pulse at every bit edge, followed by a ring. Matching the shape of an edge ('J', see POCSAG_CORR_*) reads the
-		// sync word without a single error; the threshold decoders 'G' / 'H' made 10 or more. 1200 baud and
-		// 1600 baud (FLEX sync only) are left out: RAM. Swap them in here for other networks.
-		{ 512U, 8U }
+		// DAPNET: 1200 baud, plain slicer 'A'. (The edge matching variant 'J' reads the 512 baud audio of the RT3S with the
+		// HR-C6000 filter open, see POCSAG_CORR_*; it is cut for 15.6 samples per bit and only built into the host tests.)
+		// FLEX (1600 baud, sync only) is left out: RAM.
+		{ 1200U, 0U }
 #endif
 	};
 
@@ -1102,11 +1004,6 @@ void pocsagRxInit(pocsagRxCallback_t cb)
 	scopeTrigger = POCSAG_SCOPE_TRIGGER;
 	flexHits = 0U;
 	flexCode = 0U;
-	pocsagRxIntervalReset();
-	ivLp = ivMean = ivEnv = 0.0f;
-	ivPos = ivHave = false;
-	ivCount = 0U;
-	ivGate = false;
 	dbgWindowCount = 0U;
 	dbgPeak = 0U;
 	dbgSum = 0;
@@ -1186,7 +1083,6 @@ void pocsagRxProcess(const int16_t *samples, uint32_t count, uint32_t stride)
 			dbgPeak = a;
 		}
 		dbgSum += raw;
-		ivSample(x);
 		dbgAbsSum += a;
 
 		corrPush(raw);

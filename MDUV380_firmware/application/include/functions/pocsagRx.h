@@ -32,7 +32,6 @@
 #else
 #define POCSAG_RX_CHANNELS     1U    // decoders in parallel, see the table in pocsagRx.c (every one keeps a page buffer: RAM)
 #endif
-#define POCSAG_RX_IV_BINS      48U   // histogram of zero crossing distances, 0 .. 47 samples
 #define POCSAG_RX_SCOPE_LEN    160U  // raw samples kept for the debug view (20 ms)
 
 typedef struct
@@ -97,10 +96,6 @@ void pocsagRxScopeAutoPreamble(bool on);   // freeze the scope at the start of t
 bool pocsagRxBitLog(uint32_t channel, uint32_t k, uint8_t *age, bool *bit); // how a channel read the bits under the scope window
 void pocsagRxScopeArm(void);                // arm the trigger
 uint8_t pocsagRxScopeState(void);
-uint8_t pocsagRxIntervalBin(uint32_t bin);  // how often a zero crossing distance of 'bin' samples was seen
-void pocsagRxIntervalReset(void);
-void pocsagRxIntervalGate(bool on);         // count only while true (the view opens it while a carrier is there)
-uint16_t pocsagRxIntervalEstimate(void);    // baud rate that fits the first clear peak, 0: none
 uint16_t pocsagRxScopeTriggerLevel(int32_t step); // raw level that starts a capture: step > 0 doubles, < 0 halves, 0 reads
 
 // Called from the audio interrupt on the radio. The message is only valid during the call.
