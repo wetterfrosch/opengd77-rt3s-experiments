@@ -259,7 +259,7 @@ static const struct
 	{ MENU_ZONE_LIST, "Chooses the zone, a group of channels." },
 	{ MENU_CONTACTS_MENU, "DMR and DTMF contacts." },
 	{ MENU_CHANNEL_DETAILS, "All settings of this channel or VFO." },
-	{ MENU_GROUP_SIGNAL, "Signal strength, last stations heard, reports." },
+	{ MENU_GROUP_SIGNAL, "What you received: stations heard, signal reports, coverage." },
 	{ MENU_OPTIONS, "Settings of the radio." },
 	{ MENU_GROUP_DATA, "Receive APRS, messages, pictures, tones and Morse." },
 	{ MENU_GROUP_LOCATION, "Where you are, waypoints, satellites." },

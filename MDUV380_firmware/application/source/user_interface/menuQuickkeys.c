@@ -146,7 +146,7 @@ const char *quickkeyActionGetName(quickkeyAction_t action)
 		case QUICKKEY_ACTION_MENU_DATA:
 			return "Data menu";
 		case QUICKKEY_ACTION_MENU_SIGNAL:
-			return "Signal menu";
+			return "Rx log menu";
 		case QUICKKEY_ACTION_DECODER_DTMF:
 			return "DTMF decoder";
 		case QUICKKEY_ACTION_DECODER_CW:
