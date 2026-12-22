@@ -564,7 +564,7 @@ static bool decRicKey(uiEvent_t *ev)
 #define DEC_SCOPE1_H        40   // the scope page: shorter, the bits read by the channels go below the curve
 
 static bool decDbgOn;
-static uint8_t decDbgPage;       // 0 numbers, 1 scope, 2 zero crossing histogram, 3 sliced bits, 4 raw samples (hex)
+static uint8_t decDbgPage;       // 0 numbers, 1 scope, 2 sliced bits, 3 raw samples (hex)
 static uint8_t decRawPart;       // page 4: 0 = samples 0..95, 1 = 96..159
 static uint8_t decRawCaught;     // page 4: the window of the frozen capture (decRawWindow only changes the NEXT capture)
 static uint8_t decRawWindow;     // page 4: the window the scope freezes at: 0..3 = 11, 21, 31, 41 bits after the preamble
@@ -652,7 +652,6 @@ static void decDrawPocsagDebug(void)
 		{
 			pocsagRxScopeFreeze(true); // a signal is there: keep this window
 			decDbgArmed = false;
-			pocsagRxIntervalGate(false);
 		}
 
 		for (uint32_t i = 0U; i < POCSAG_RX_SCOPE_LEN; i++)
@@ -722,61 +721,7 @@ static void decDrawPocsagDebug(void)
 		}
 		decFooter("0 TRIG UP/DN LEVEL 3 NUM", NULL, THEME_ITEM_FG_DEFAULT);
 	}
-	else if (decDbgPage == 2U)
-	{
-		// zero crossing distances: where the bars stand tells the bit length (1200 baud: 7, 512 baud: 16, 2400 baud: 3)
-		int16_t base = (int16_t)(y + 2 + DEC_SCOPE_H);
-		int16_t barH = (int16_t)(DEC_SCOPE_H - 4);
-		bool gate = (trxGetRSSIdBm(RADIO_DEVICE_PRIMARY) > decDbgRssiTrig);
-		uint32_t top = 1U;
-
-		pocsagRxIntervalGate(gate);
-		for (uint32_t b = 2U; b < POCSAG_RX_IV_BINS; b++)
-		{
-			if (pocsagRxIntervalBin(b) > top)
-			{
-				top = pocsagRxIntervalBin(b);
-			}
-		}
-		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-		displayDrawFastHLine(0, base, DISPLAY_SIZE_X, true);
-		displayThemeApply(THEME_ITEM_FG_RSSI_BAR, THEME_ITEM_BG);
-		for (uint32_t b = 2U; b < POCSAG_RX_IV_BINS; b++)
-		{
-			int16_t h = (int16_t)(((uint32_t)pocsagRxIntervalBin(b) * (uint32_t)barH) / top);
-
-			if ((h < 1) && (pocsagRxIntervalBin(b) > 0U))
-			{
-				h = 1;
-			}
-			if (h > 0)
-			{
-				displayFillRect((int16_t)(b * 3U), (int16_t)(base - h), 2, h, false);
-			}
-		}
-		// marks under the axis: 2400 baud (bin 3), 1200 baud (7), 512 baud (16), every 8 bins a long mark
-		displayThemeApply(THEME_ITEM_FG_RX_FREQ, THEME_ITEM_BG);
-		displayDrawFastVLine((int16_t)(3 * 3), (int16_t)(base + 1), 3, true);
-		displayDrawFastVLine((int16_t)(7 * 3), (int16_t)(base + 1), 3, true);
-		displayDrawFastVLine((int16_t)(16 * 3), (int16_t)(base + 1), 3, true);
-		displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
-		{
-			unsigned est = (unsigned)pocsagRxIntervalEstimate();
-
-			// estimated baud rate, receive level that opens the counting, counting now
-			if (est > 0U)
-			{
-				snprintf(line, sizeof(line), "%ubd >%ddBm %s", est, (int)decDbgRssiTrig, (gate ? "ON" : "off"));
-			}
-			else
-			{
-				snprintf(line, sizeof(line), "? >%ddBm %s", (int)decDbgRssiTrig, (gate ? "ON" : "off"));
-			}
-			displayPrintCore(2, (int16_t)(base + 5), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-		}
-		decFooter("0 CLEAR UP/DN LEVEL 3 NUM", NULL, THEME_ITEM_FG_DEFAULT);
-	}
-	else if (decDbgPage == 4U)
+	else if (decDbgPage == 3U)
 	{
 		// the frozen scope window as raw numbers (signed bytes, raw / 192, two hex digits each, 12 per line)
 		uint32_t first = (decRawPart == 0U) ? 0U : 96U;
@@ -882,7 +827,6 @@ static bool decDbgKey(uiEvent_t *ev)
 			decDbgPage = 0U;
 			pocsagRxScopeFreeze(false);
 			decDbgArmed = false;
-			pocsagRxIntervalGate(false);
 			decDbgLastMs = 0U;
 			return true;
 		}
@@ -891,14 +835,13 @@ static bool decDbgKey(uiEvent_t *ev)
 
 	if (KEYCHECK_SHORTUP(ev->keys, KEY_3))
 	{
-		decDbgPage = (uint8_t)((decDbgPage + 1U) % 5U); // numbers -> scope -> crossing histogram -> bits
+		decDbgPage = (uint8_t)((decDbgPage + 1U) % 4U); // numbers -> scope -> bits -> raw hex
 		decBitLive = false;
 		pocsagRxScopeFreeze(false);
 		decDbgArmed = false;
-		pocsagRxIntervalGate(false);
 		return true;
 	}
-	if (decDbgPage == 4U)
+	if (decDbgPage == 3U)
 	{
 		if (KEYCHECK_SHORTUP(ev->keys, KEY_1))
 		{
@@ -916,14 +859,9 @@ static bool decDbgKey(uiEvent_t *ev)
 			return true;
 		}
 	}
-	if ((decDbgPage == 3U) && KEYCHECK_SHORTUP(ev->keys, KEY_0))
-	{
-		decBitLive = !decBitLive;
-		return true;
-	}
 	if ((decDbgPage == 2U) && KEYCHECK_SHORTUP(ev->keys, KEY_0))
 	{
-		pocsagRxIntervalReset();
+		decBitLive = !decBitLive;
 		return true;
 	}
 	if (KEYCHECK_SHORTUP(ev->keys, KEY_1))
@@ -941,7 +879,6 @@ static bool decDbgKey(uiEvent_t *ev)
 		else
 		{
 			decDbgArmed = false;
-			pocsagRxIntervalGate(false);
 			pocsagRxScopeFreeze(false);
 		}
 		return true;
@@ -964,7 +901,6 @@ static bool decDbgKey(uiEvent_t *ev)
 		decDbgOn = false;
 		pocsagRxScopeFreeze(false);
 		decDbgArmed = false;
-		pocsagRxIntervalGate(false);
 		return true;
 	}
 	return false;
@@ -1264,8 +1200,8 @@ static void decUpdate(uint32_t now)
 	}
 
 	decHrFilterSet((decView == DEC_VIEW_POCSAG) && decHrWanted && (trxGetMode() == RADIO_MODE_ANALOG));
-	pocsagRxScopeAutoPreamble((decView == DEC_VIEW_POCSAG) && decDbgOn && ((decDbgPage == 1U) || (decDbgPage == 4U)));
-	pocsagRxScopeFreezeAfter((decDbgPage == 4U) ? (uint8_t)(11U + (10U * decRawWindow)) : 11U);
+	pocsagRxScopeAutoPreamble((decView == DEC_VIEW_POCSAG) && decDbgOn && ((decDbgPage == 1U) || (decDbgPage == 3U)));
+	pocsagRxScopeFreezeAfter((decDbgPage == 3U) ? (uint8_t)(11U + (10U * decRawWindow)) : 11U);
 
 	if ((decLastDraw == 0) || ((now - decLastDraw) >= ((decDbgOn && (decView == DEC_VIEW_POCSAG)) ? DEC_DBG_REDRAW_MS : DEC_REDRAW_MS)))
 	{
@@ -1386,7 +1322,6 @@ menuStatus_t menuDecoders(uiEvent_t *ev, bool isFirstRun)
 		decPocsagHex = false;
 		pocsagRxScopeFreeze(false);
 		decDbgArmed = false;
-		pocsagRxIntervalGate(false);
 #if defined(HAS_FIELD_TOOLS)
 		memset(&decRic, 0, sizeof(decRic)); // the RIC editor starts in the page list
 		uiTextEditStop();
@@ -1456,7 +1391,6 @@ menuStatus_t menuDecoders(uiEvent_t *ev, bool isFirstRun)
 				decPocsagDetail = false;
 				pocsagRxScopeFreeze(false);
 				decDbgArmed = false;
-				pocsagRxIntervalGate(false);
 				decLastDraw = 0;
 				decAnnounce(true, false);
 			}

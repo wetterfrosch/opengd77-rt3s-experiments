@@ -837,31 +837,6 @@ static void testFlexSync(void)
 	}
 }
 
-static void testIntervalHistogram(void)
-{
-	static const page_t p = { 1999999U, 3, false, "Interval histogram, 0123456789" };
-	static const double bauds[3] = { 512.0, 1200.0, 2400.0 };
-
-	for (int i = 0; i < 3; i++)
-	{
-		channel_t ch = cleanChannel(bauds[i]);
-		unsigned est;
-
-		printf("interval histogram %.0f baud\n", bauds[i]);
-		buildTransmission(&p, 1, -1, -1);
-		modulate(&ch);
-		pocsagRxInit(NULL);
-		pocsagRxIntervalGate(false);
-		pocsagRxProcess(audio, (uint32_t)audioCount, 1U);
-		CHECK(pocsagRxIntervalEstimate() == 0U, "gate closed: nothing counted");
-		pocsagRxInit(NULL);
-		pocsagRxIntervalGate(true);
-		pocsagRxProcess(audio, (uint32_t)audioCount, 1U);
-		est = pocsagRxIntervalEstimate();
-		CHECK((est * 100U >= (unsigned)bauds[i] * 88U) && (est * 100U <= (unsigned)bauds[i] * 112U), "estimate %u baud", est);
-	}
-}
-
 static void testScopeTrigger(void)
 {
 	int16_t quiet[400];
@@ -947,7 +922,6 @@ int main(void)
 	testBitHistory();
 	testPreambleSnapshot();
 	testFlexSync();
-	testIntervalHistogram();
 	testScopeTrigger();
 	testNoiseOnly();
 	testSilence();
