@@ -86,25 +86,32 @@ menuStatus_t menuDisplayMenuList(uiEvent_t *ev, bool isFirstRun)
 }
 
 #if defined(HAS_EMCOM_UI)
-// Fork: EMCOM style launcher: 4 x 3 tiles with an icon and the key number (1..9, 0),
+// Fork: EMCOM style launcher: tiles with an icon and the key number (1..9, 0), 3 x 3 like the
+// keypad for up to 9 entries, else 4 columns,
 // the full name of the selected entry in the bottom bar.
-#define GRID_COLS      4
 #define GRID_ROWS      3
-#define TILE_W         38
 #define TILE_H         30
 #define TILE_X0        2
 #define TILE_Y0        (MENU_HEADER_HEIGHT + 2)
 #define NAME_BAR_Y     (TILE_Y0 + (GRID_ROWS * (TILE_H + 1)) + 1)
 
-static uiIcon_t menuIcon(int menuNum)
+static uiIcon_t menuIcon(const menuItemNewData_t *item)
 {
-	switch (menuNum)
+	// entries that share one screen
+	switch (item->stringOffset)
+	{
+		case MENU_STRING_DECODER_CW:   return UI_ICON_CW;
+		case MENU_STRING_DECODER_STQC: return UI_ICON_STQC;
+		default:                       break;
+	}
+
+	switch (item->menuNum)
 	{
 		case MENU_ZONE_LIST:          return UI_ICON_ZONE;
 		case MENU_CONTACTS_MENU:      return UI_ICON_CONTACTS;
 		case MENU_CHANNEL_DETAILS:    return UI_ICON_CHANNEL;
 		case MENU_RSSI_SCREEN:        return UI_ICON_RSSI;
-		case MENU_FIRMWARE_INFO:      return UI_ICON_INFO;
+		case MENU_FIRMWARE_INFO:      return UI_ICON_FIRMWARE;
 		case MENU_OPTIONS:            return UI_ICON_OPTIONS;
 		case MENU_LAST_HEARD:         return UI_ICON_LASTHEARD;
 		case MENU_RADIO_INFOS:        return UI_ICON_RADIOINFO;
@@ -124,6 +131,11 @@ static uiIcon_t menuIcon(int menuNum)
 		case MENU_NET_CONTROL:        return UI_ICON_NET;
 		case MENU_DECODERS:           return UI_ICON_DTMF;
 		case MENU_DMR_SMS:            return UI_ICON_MAIL;
+		case MENU_GROUP_SIGNAL:       return UI_ICON_SIGNAL;
+		case MENU_GROUP_DATA:         return UI_ICON_DATA;
+		case MENU_GROUP_LOCATION:     return UI_ICON_LOCATION;
+		case MENU_GROUP_EMERGENCY:    return UI_ICON_EMERGENCY;
+		case MENU_GROUP_INFO:         return UI_ICON_INFO;
 #endif
 		case MENU_CONTACT_LIST:       return UI_ICON_CONTACTLIST;
 		case MENU_DTMF_CONTACT_LIST:  return UI_ICON_DTMF;
@@ -164,33 +176,35 @@ static void drawIcon(int16_t x, int16_t y, uiIcon_t icon, bool inverted)
 
 static void updateGridScreen(const char *title)
 {
+	const int cols = ((menuDataGlobal.numItems <= 9) ? 3 : 4);
+	const int16_t tileW = ((cols == 3) ? 51 : 38);
 	int sel = menuDataGlobal.currentItemIndex;
-	int topRow = ((sel / GRID_COLS) > (GRID_ROWS - 1)) ? ((sel / GRID_COLS) - (GRID_ROWS - 1)) : 0;
+	int topRow = ((sel / cols) > (GRID_ROWS - 1)) ? ((sel / cols) - (GRID_ROWS - 1)) : 0;
 
 	displayClearBuf();
 	menuDisplayTitle(title);
 
 	for (int k = 0; k < menuDataGlobal.numItems; k++)
 	{
-		int row = ((k / GRID_COLS) - topRow);
-		int col = (k % GRID_COLS);
+		int row = ((k / cols) - topRow);
+		int col = (k % cols);
 
 		if ((row < 0) || (row >= GRID_ROWS))
 		{
 			continue;
 		}
 
-		int16_t x = (int16_t)(TILE_X0 + (col * (TILE_W + 1)));
+		int16_t x = (int16_t)(TILE_X0 + (col * (tileW + 1)));
 		int16_t y = (int16_t)(TILE_Y0 + (row * (TILE_H + 1)));
 		bool selected = (k == sel);
 
 		displayThemeApply((selected ? THEME_ITEM_BG_MENU_ITEM_SELECTED : THEME_ITEM_BG_HEADER_TEXT), THEME_ITEM_BG);
-		displayFillRect(x, y, TILE_W, TILE_H, false);
+		displayFillRect(x, y, tileW, TILE_H, false);
 
 		// icon: foreground colour, or the background colour on the selected tile
 		// (displaySetPixel(..., true) draws the foreground colour)
 		displayThemeApply(THEME_ITEM_FG_MENU_ITEM, THEME_ITEM_BG);
-		drawIcon((x + 11), (y + 8), menuIcon(menuDataGlobal.currentMenuList[k].menuNum), (selected == false));
+		drawIcon((x + ((tileW - 16) / 2)), (y + 8), menuIcon(&menuDataGlobal.currentMenuList[k]), (selected == false));
 
 		if (k < 10)
 		{
@@ -207,7 +221,7 @@ static void updateGridScreen(const char *title)
 	{
 		displayFillTriangle((DISPLAY_SIZE_X - 5), (TILE_Y0 - 1), (DISPLAY_SIZE_X - 8), (TILE_Y0 + 2), (DISPLAY_SIZE_X - 2), (TILE_Y0 + 2), true);
 	}
-	if ((((menuDataGlobal.numItems - 1) / GRID_COLS) - topRow) >= GRID_ROWS)
+	if ((((menuDataGlobal.numItems - 1) / cols) - topRow) >= GRID_ROWS)
 	{
 		displayFillTriangle((DISPLAY_SIZE_X - 5), (NAME_BAR_Y - 1), (DISPLAY_SIZE_X - 8), (NAME_BAR_Y - 4), (DISPLAY_SIZE_X - 2), (NAME_BAR_Y - 4), true);
 	}
@@ -228,6 +242,17 @@ static void updateGridScreen(const char *title)
 }
 #endif
 
+static void openEntry(const menuItemNewData_t *item)
+{
+#if defined(HAS_SSTV_MENU)
+	if (item->menuNum == MENU_DECODERS)
+	{
+		menuDecodersSelectView(item->stringOffset);
+	}
+#endif
+	menuSystemPushNewMenu(item->menuNum);
+}
+
 static void updateScreen(bool isFirstRun)
 {
 	int mNum;
@@ -244,6 +269,23 @@ static void updateScreen(bool isFirstRun)
 		case MENU_OPTIONS:
 			mName = currentLanguage->options;
 			break;
+#if defined(HAS_SSTV_MENU)
+		case MENU_GROUP_SIGNAL:
+			mName = "Signal";
+			break;
+		case MENU_GROUP_DATA:
+			mName = "Data";
+			break;
+		case MENU_GROUP_LOCATION:
+			mName = "Location";
+			break;
+		case MENU_GROUP_EMERGENCY:
+			mName = "Emergency";
+			break;
+		case MENU_GROUP_INFO:
+			mName = "Info";
+			break;
+#endif
 	}
 
 #if defined(HAS_EMCOM_UI)
@@ -342,7 +384,7 @@ static void handleEvent(uiEvent_t *ev)
 	{
 		if (menuDataGlobal.currentMenuList[menuDataGlobal.currentItemIndex].menuNum != -1)
 		{
-			menuSystemPushNewMenu(menuDataGlobal.currentMenuList[menuDataGlobal.currentItemIndex].menuNum);
+			openEntry(&menuDataGlobal.currentMenuList[menuDataGlobal.currentItemIndex]);
 		}
 		return;
 	}
@@ -382,7 +424,7 @@ static void handleEvent(uiEvent_t *ev)
 		if ((idx >= 0) && (idx < menuDataGlobal.numItems) && (menuDataGlobal.currentMenuList[idx].menuNum != -1))
 		{
 			menuDataGlobal.currentItemIndex = idx;
-			menuSystemPushNewMenu(menuDataGlobal.currentMenuList[idx].menuNum);
+			openEntry(&menuDataGlobal.currentMenuList[idx]);
 		}
 		return;
 	}

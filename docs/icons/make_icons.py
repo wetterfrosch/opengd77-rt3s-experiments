@@ -5,7 +5,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(here, 'icons.txt')).read().splitlines()
 icons, name, rows = [], None, []
 for line in src + ['@END']:
-    if line.startswith('#') or not line.strip():
+    if line.startswith('# ') or not line.strip():
         continue
     if line.startswith('@'):
         if name:

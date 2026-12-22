@@ -176,6 +176,14 @@ typedef struct
 #define MENU_STRING_DECODERS      (-3)
 #define MENU_STRING_DMR_SMS       (-4)
 #define MENU_STRING_SSTV_PICTURES (-5)
+#define MENU_STRING_GROUP_SIGNAL    (-6)
+#define MENU_STRING_GROUP_DATA      (-7)
+#define MENU_STRING_GROUP_LOCATION  (-8)
+#define MENU_STRING_GROUP_EMERGENCY (-9)
+#define MENU_STRING_GROUP_INFO      (-10)
+#define MENU_STRING_DECODER_DTMF    (-11)
+#define MENU_STRING_DECODER_CW      (-12)
+#define MENU_STRING_DECODER_STQC    (-13)
 const char *menuItemName(const menuItemNewData_t *item);  // NULL: no name
 void menuItemNamePrompt(const menuItemNewData_t *item);   // voice prompt of the name
 
@@ -378,6 +386,14 @@ enum MENU_SCREENS
 	MENU_THEME_ITEMS_BROWSER,
 	MENU_COLOUR_PICKER,
 #endif
+#if defined(HAS_SSTV_MENU)
+	// Fork: main menu groups. At the end, so that the IDs in the stored quickkeys stay valid
+	MENU_GROUP_SIGNAL,
+	MENU_GROUP_DATA,
+	MENU_GROUP_LOCATION,
+	MENU_GROUP_EMERGENCY,
+	MENU_GROUP_INFO,
+#endif
 	NUM_MENU_ENTRIES
 };
 
@@ -513,6 +529,14 @@ extern menuDataGlobal_t 		menuDataGlobal;
 extern const menuItemsList_t 	menuDataMainMenu;
 extern const menuItemsList_t 	menuDataContact;
 extern const menuItemsList_t 	menuDataOptions;
+#if defined(HAS_SSTV_MENU)
+extern const menuItemsList_t 	menuDataGroupSignal;
+extern const menuItemsList_t 	menuDataGroupData;
+extern const menuItemsList_t 	menuDataGroupLocation;
+extern const menuItemsList_t 	menuDataGroupEmergency;
+extern const menuItemsList_t 	menuDataGroupInfo;
+void menuDecodersSelectView(int stringOffset); // MENU_STRING_DECODER_*: the view the Decoders screen opens with
+#endif
 extern bool lockscreenIsRearming;
 
 menuStatus_t uiVFOMode(uiEvent_t *event, bool isFirstRun);

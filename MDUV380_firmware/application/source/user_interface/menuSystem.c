@@ -106,6 +106,7 @@ menuDataGlobal_t menuDataGlobal =
 				NULL,// Sked
 				NULL,// Decoders
 				NULL,// DMR SMS
+				NULL,// SSTV pictures
 #endif
 				// *** Add new menus to be accessed using quickkey (ID: 0..31) above this line ***
 				NULL,// MessageBox
@@ -123,6 +124,13 @@ menuDataGlobal_t menuDataGlobal =
 #if defined(HAS_COLOURS)
 				NULL,// Theme items browser
 				NULL,// Colour picker
+#endif
+#if defined(HAS_SSTV_MENU)
+				[MENU_GROUP_SIGNAL]    = &menuDataGroupSignal,
+				[MENU_GROUP_DATA]      = &menuDataGroupData,
+				[MENU_GROUP_LOCATION]  = &menuDataGroupLocation,
+				[MENU_GROUP_EMERGENCY] = &menuDataGroupEmergency,
+				[MENU_GROUP_INFO]      = &menuDataGroupInfo,
 #endif
 		}
 };
@@ -199,7 +207,15 @@ static menuFunctionData_t menuFunctions[] =
 		{ menuThemeItemsBrowser,    NULL, NULL, 0 },
 		{ menuColourPicker,         NULL, NULL, 0 },
 #endif
+#if defined(HAS_SSTV_MENU)
+		{ menuDisplayMenuList,      NULL, NULL, 0 },// group Signal
+		{ menuDisplayMenuList,      NULL, NULL, 0 },// group Data
+		{ menuDisplayMenuList,      NULL, NULL, 0 },// group Location
+		{ menuDisplayMenuList,      NULL, NULL, 0 },// group Emergency
+		{ menuDisplayMenuList,      NULL, NULL, 0 },// group Info
+#endif
 };
+_Static_assert((sizeof(menuFunctions) / sizeof(menuFunctions[0])) == NUM_MENU_ENTRIES, "menuFunctions does not match enum MENU_SCREENS");
 
 static void menuSystemCheckForFirstEntryAudible(menuStatus_t status)
 {
@@ -684,30 +700,25 @@ const menuItemNewData_t mainMenuItems[] =
 	{   3, MENU_ZONE_LIST       },
 	{   6, MENU_CONTACTS_MENU   },
 	{  12, MENU_CHANNEL_DETAILS },
+#if defined(HAS_SSTV_MENU)
+	// Fork: 9 entries, one per key 1..9; everything else is in the groups
+	{ MENU_STRING_GROUP_SIGNAL,    MENU_GROUP_SIGNAL    },
+	{   9, MENU_OPTIONS         },
+	{ MENU_STRING_GROUP_DATA,      MENU_GROUP_DATA      },
+	{ MENU_STRING_GROUP_LOCATION,  MENU_GROUP_LOCATION  },
+	{ MENU_STRING_GROUP_EMERGENCY, MENU_GROUP_EMERGENCY },
+	{ MENU_STRING_GROUP_INFO,      MENU_GROUP_INFO      },
+#else
 	{   4, MENU_RSSI_SCREEN     },
 	{   9, MENU_OPTIONS         },
 	{   7, MENU_LAST_HEARD      },
-#if defined(HAS_SSTV_MENU)
-	{ 285, MENU_PACE            },// stringOffset 285 = .pace field (fork)
-	{ 286, MENU_POSITION        },// stringOffset 286 = .position field (fork)
-	{ 287, MENU_COVERAGE        },// stringOffset 287 = .coverage field (fork)
-	{ 288, MENU_RADIO_CHECK     },// stringOffset 288 = .radio_check field (fork)
-	{ MENU_STRING_NET_CONTROL, MENU_NET_CONTROL },// fork: fixed English name, see menuItemName()
-	{ 283, MENU_APRS_RX         },// stringOffset 283 = .aprs_rx field (fork)
-	{ MENU_STRING_DECODERS, MENU_DECODERS },// fork: fixed English name, see menuItemName()
-	{ MENU_STRING_DMR_SMS, MENU_DMR_SMS },// fork: fixed English name, see menuItemName()
-#endif
 #if defined(HAS_GPS)
 	{ 195, MENU_GPS		        },
-#endif
-#if defined(HAS_SSTV_MENU)
-	{ 282, MENU_SSTV            },// stringOffset 282 = .sstv field (fork, end of stringsTable_t)
-	{ MENU_STRING_SSTV_PICTURES, MENU_SSTV_PICTURES },// fork: fixed English name, see menuItemName()
-	{ 284, MENU_EVENT_LOG       },// stringOffset 284 = .event_log field (fork)
 #endif
 	{ 150, MENU_RADIO_INFOS     },
 	{ 173, MENU_SATELLITE       },
 	{   8, MENU_FIRMWARE_INFO   },
+#endif
 };
 
 const menuItemsList_t menuDataMainMenu =
@@ -715,6 +726,80 @@ const menuItemsList_t menuDataMainMenu =
 	.numItems = (sizeof(mainMenuItems) / sizeof(mainMenuItems[0])),
 	.items = mainMenuItems
 };
+
+#if defined(HAS_SSTV_MENU)
+// Fork: main menu groups
+static const menuItemNewData_t groupSignalItems[] =
+{
+	{   4, MENU_RSSI_SCREEN     },
+	{   7, MENU_LAST_HEARD      },
+	{ 288, MENU_RADIO_CHECK     },// stringOffset 288 = .radio_check field (fork)
+	{ 287, MENU_COVERAGE        },// stringOffset 287 = .coverage field (fork)
+};
+
+const menuItemsList_t menuDataGroupSignal =
+{
+	.numItems = (sizeof(groupSignalItems) / sizeof(groupSignalItems[0])),
+	.items = groupSignalItems
+};
+
+static const menuItemNewData_t groupDataItems[] =
+{
+	{ 283, MENU_APRS_RX         },// stringOffset 283 = .aprs_rx field (fork)
+	{ MENU_STRING_DMR_SMS,      MENU_DMR_SMS  },
+	{ 282, MENU_SSTV            },// stringOffset 282 = .sstv field (fork); saved pictures: '*' on that screen
+	{ MENU_STRING_DECODER_DTMF, MENU_DECODERS },// the Decoders screen, one entry per view
+	{ MENU_STRING_DECODER_CW,   MENU_DECODERS },
+	{ MENU_STRING_DECODER_STQC, MENU_DECODERS },
+};
+
+const menuItemsList_t menuDataGroupData =
+{
+	.numItems = (sizeof(groupDataItems) / sizeof(groupDataItems[0])),
+	.items = groupDataItems
+};
+
+static const menuItemNewData_t groupLocationItems[] =
+{
+#if defined(HAS_GPS)
+	{ 195, MENU_GPS             },
+#endif
+	{ 286, MENU_POSITION        },// stringOffset 286 = .position field (fork)
+	{ 173, MENU_SATELLITE       },
+};
+
+const menuItemsList_t menuDataGroupLocation =
+{
+	.numItems = (sizeof(groupLocationItems) / sizeof(groupLocationItems[0])),
+	.items = groupLocationItems
+};
+
+static const menuItemNewData_t groupEmergencyItems[] =
+{
+	{ 285, MENU_PACE            },// stringOffset 285 = .pace field (fork)
+	{ MENU_STRING_NET_CONTROL, MENU_NET_CONTROL },
+};
+
+const menuItemsList_t menuDataGroupEmergency =
+{
+	.numItems = (sizeof(groupEmergencyItems) / sizeof(groupEmergencyItems[0])),
+	.items = groupEmergencyItems
+};
+
+static const menuItemNewData_t groupInfoItems[] =
+{
+	{ 284, MENU_EVENT_LOG       },// stringOffset 284 = .event_log field (fork)
+	{ 150, MENU_RADIO_INFOS     },
+	{   8, MENU_FIRMWARE_INFO   },
+};
+
+const menuItemsList_t menuDataGroupInfo =
+{
+	.numItems = (sizeof(groupInfoItems) / sizeof(groupInfoItems[0])),
+	.items = groupInfoItems
+};
+
+#endif
 
 static const menuItemNewData_t contactMenuItems[] =
 {
@@ -770,6 +855,22 @@ const char *menuItemName(const menuItemNewData_t *item)
 			return "DMR SMS";
 		case MENU_STRING_SSTV_PICTURES:
 			return "SSTV pictures";
+		case MENU_STRING_GROUP_SIGNAL:
+			return "Signal";
+		case MENU_STRING_GROUP_DATA:
+			return "Data";
+		case MENU_STRING_GROUP_LOCATION:
+			return "Location";
+		case MENU_STRING_GROUP_EMERGENCY:
+			return "Emergency";
+		case MENU_STRING_GROUP_INFO:
+			return "Info";
+		case MENU_STRING_DECODER_DTMF:
+			return "DTMF";
+		case MENU_STRING_DECODER_CW:
+			return "CW";
+		case MENU_STRING_DECODER_STQC:
+			return "STQC";
 		default:
 			return NULL;
 	}
