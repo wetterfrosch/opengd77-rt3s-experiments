@@ -19,6 +19,7 @@
 #include <math.h>
 #include <string.h>
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
 #include "user_interface/uiLocalisation.h"
@@ -993,27 +994,6 @@ void emcomDrawRssi(int dBm)
 	emcomDrawBar((dbmToSegments(dBm) * 5), false);
 }
 
-static void sUnits(int dBm, char *buf, size_t size)
-{
-	if (dBm >= SMETER_S9)
-	{
-		int over = (dBm - SMETER_S9);
-		if (over >= 10)
-		{
-			snprintf(buf, size, "S9+%d", ((over / 10) * 10));
-		}
-		else
-		{
-			snprintf(buf, size, "S9");
-		}
-	}
-	else
-	{
-		int s = ((dBm - SMETER_S0) / 4);
-		snprintf(buf, size, "S%d", CLAMP(s, 0, 9));
-	}
-}
-
 // --- body -----------------------------------------------------------------------------------
 static void formatFreq(uint32_t freq, char *buf, size_t size, bool withUnit)
 {
@@ -1391,7 +1371,7 @@ static void drawRxPanel(bool showDistanceRow, const emcomPositionDisplay_t *posi
 
 	snprintf(buf, sizeof(buf), "%ddBm", dBm);
 	text(2, EMCOM_PANEL_LARGE_Y1, buf, FONT_SIZE_3, pal->rx, false);
-	sUnits(dBm, buf, sizeof(buf));
+	uiFormatSUnits(buf, sizeof(buf), dBm);
 	text((DISPLAY_SIZE_X - 2), EMCOM_PANEL_LARGE_Y1, buf, FONT_SIZE_3, pal->rx, true);
 
 	if (currentChannelData->rxTone != CODEPLUG_CSS_TONE_NONE)
@@ -1629,24 +1609,6 @@ static void drawTxRows(const emcomLayout_t *layout, int remaining)
 	}
 }
 
-static void ageString(uint32_t ms, char *buf, size_t size)
-{
-	uint32_t s = (ms / 1000U);
-
-	if (s < 60U)
-	{
-		snprintf(buf, size, "%us", (unsigned)s);
-	}
-	else if (s < 3600U)
-	{
-		snprintf(buf, size, "%um", (unsigned)(s / 60U));
-	}
-	else
-	{
-		snprintf(buf, size, "%uh", (unsigned)(s / 3600U));
-	}
-}
-
 static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDisplay_t *position)
 {
 	char buf[28];
@@ -1725,7 +1687,7 @@ static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDispla
 		{
 			char age[8];
 
-			ageString((now - lastRx.ms), age, sizeof(age));
+			uiFormatAge(age, sizeof(age), ((now - lastRx.ms) / 1000U));
 			snprintf(buf, sizeof(buf), "%ddBm %s ago", lastRx.dBm, age);
 			keyValue(2, y2, "LAST RX", buf, pal->fg);
 		}
@@ -1743,7 +1705,7 @@ static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDispla
 
 		getCallsignOnly(call, (((LinkHead->talkerAlias[0] != 0) && (strncmp(LinkHead->contact, "ID:", 3) == 0)) ? LinkHead->talkerAlias : LinkHead->contact));
 		call[12] = 0;
-		ageString((now - LinkHead->time), age, sizeof(age));
+		uiFormatAge(age, sizeof(age), ((now - LinkHead->time) / 1000U));
 		snprintf(buf, sizeof(buf), "%s %s", call, age);
 		keyValue(2, y3, "LH", buf, pal->fg);
 	}
@@ -1753,7 +1715,7 @@ static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDispla
 		const aprsRxStation_t *st = aprsRxStationGet(0);
 		char age[8];
 
-		ageString((now - st->lastMs), age, sizeof(age));
+		uiFormatAge(age, sizeof(age), ((now - st->lastMs) / 1000U));
 		if (position->aprsDistanceVisible)
 		{
 			snprintf(buf, sizeof(buf), "%s %s %s", st->name, position->aprsDistance, age);

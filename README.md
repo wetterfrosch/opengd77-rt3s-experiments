@@ -19,7 +19,7 @@ on [OpenGD77](https://www.opengd77.com/).
 | ![Standby](docs/screens/emcom_standby.png) | **EMCOM main screen.** Channel number first, fixed positions, state by colour *and* word (RX green, TX red, SCAN amber, SOS flashing), UTC clock, locator and GPS position, APRS stations and unread messages always in view. Red-only night mode. |
 | ![DMR call](docs/screens/emcom_dmr.png) | **DMR and FM.** Caller callsign, talker alias, talkgroup and Last Heard age on DMR; live RX level in dBm and S units plus a stable repeater-distance row on FM; TX timer with the TOT. |
 | ![SOS](docs/screens/emcom_sos.png) | **SOS.** `SK1+9` twice: APRS position beacons with the emergency symbol, every minute then every two minutes, flashing banner. Same again to stop. |
-| ![Main menu](docs/screens/menu_main.png) | **Launcher menus.** Main menu, Options and Contacts are icon tiles with their key number: `1`…`9`, `0` open a tile at once, ▲▼ move, the full name is in the bottom bar. Option lists show the setting on the left and its value right aligned. |
+| ![Main menu](docs/screens/menu/main.png) | **Menus like the keypad.** All menus and settings are tiles, each where its key is, with their value and help on `#`. See the **[menu guide](docs/menu-guide.md)**. |
 | ![Boot screen](docs/screens/boot_sp7team.png) | **One look across the whole radio.** Menus, lists, option boxes, notifications, soft key bars (GREEN / RED fields), APRS and SSTV screens and the SP7TEAM boot screen share the EMCOM style and colours; *Options → Display → Screen* switches everything back to classic. |
 | ![SSTV](docs/screens/sstv_pd120.png) | **SSTV receive** (Robot, Martin, Scottie, PD — the ISS uses PD 120), picture drawn line by line. |
 
@@ -51,8 +51,8 @@ layout, fonts and icons (`docs/screens/`, example data).
 
 | | | |
 |---|---|---|
-| ![Boot](docs/screens/boot_sp7team.png)<br>Boot screen | ![Main menu](docs/screens/menu_main.png)<br>Main menu (keys 1–0 open a tile) | ![Options](docs/screens/menu_options.png)<br>Options |
-| ![Option list](docs/screens/options_display.png)<br>Option list, values right aligned | ![Channel](docs/screens/emcom_standby.png)<br>Channel, standby | ![RX](docs/screens/emcom_rx.png)<br>FM receive |
+| ![Boot](docs/screens/boot_sp7team.png)<br>Boot screen | ![Main menu](docs/screens/menu/main.png)<br>Main menu ([guide](docs/menu-guide.md)) | ![Options](docs/screens/menu/options.png)<br>Options |
+| ![Display options](docs/screens/menu/display.png)<br>Settings page | ![Channel](docs/screens/emcom_standby.png)<br>Channel, standby | ![RX](docs/screens/emcom_rx.png)<br>FM receive |
 | ![TX](docs/screens/emcom_tx.png)<br>Transmit | ![DMR](docs/screens/emcom_dmr.png)<br>DMR call | ![VFO](docs/screens/emcom_vfo.png)<br>VFO |
 | ![Scan](docs/screens/emcom_scan.png)<br>Scan | ![SOS](docs/screens/emcom_sos.png)<br>SOS | ![Night](docs/screens/emcom_night.png)<br>Night palette |
 | ![RSSI](docs/screens/rssi.png)<br>RSSI / fox hunt | ![Last heard](docs/screens/lastheard.png)<br>Last heard | ![Event log](docs/screens/eventlog.png)<br>Event log |
@@ -74,7 +74,7 @@ layout, fonts and icons (`docs/screens/`, example data).
    python3 MDUV380_firmware/tools/opengd77_stm32_firmware_loader.py \
        -m MD-UV380 -f OpenGD77_MDUV380_RT3S.bin -L Polish.gla
    ```
-4. Read the [fork features](#fork-features-rt3s--mduv380) below, or the Polish
+4. Read the [menu guide](docs/menu-guide.md), the [fork features](#fork-features-rt3s--mduv380) below, or the Polish
    [how-to](PLANS/rt3s_instrukcja_pl.md).
 
 **Experimental firmware — flash at your own risk.** Testers welcome: open an
@@ -373,7 +373,7 @@ is a short pause. The v9 voice packs work unchanged.
 * After a background notification `SK1` repeats that notification.
 * Nothing is said during blackout (`SK1+5`).
 
-### Event log — *main menu → Event log*
+### Event log — *main menu → Info → Event log*
 
 The radio keeps a station log by itself: own transmissions (frequency,
 duration), FM receptions of 2 s or more (frequency, duration, peak dBm),
@@ -393,7 +393,7 @@ Flash wear: an entry is one page program; a 4 KB sector is erased once per
 2048 entries (once per pass of the ring). At the W25Q128's 100 000 erase
 cycles that is about 200 million entries.
 
-### Field tools — *main menu → PACE / Position / Coverage / Radio check / Net control*
+### Field tools — *main menu → Emergency / Location / Signal*
 
 Five screens for working in the field, also available as quickkeys, plus the
 saved waypoints and the comms schedule (sked). The PACE, sked, waypoint,
@@ -527,7 +527,7 @@ Press `#` on the RSSI screen to toggle it.
   the distance and bearing from where you are now (`Max @ 120m 045 deg`).
 * `0` resets the max-hold.
 
-### GPS screen — *main menu → GPS*
+### GPS screen — *main menu → Location → GPS*
 
 Six pages in the EMCOM style (`▲▼` page, number in the title bar): status,
 signal, sky plot, position / course, waypoint, trip. The classic style keeps
@@ -615,7 +615,7 @@ or VFO.
 In `Auto` mode with `Decay` off, global beacons keep a fixed schedule at the
 configured interval across channel and VFO changes.
 
-### APRS receive — *main menu → APRS RX (or `9` on the RSSI screen); background: `SK1+4`*
+### APRS receive — *main menu → Data → APRS RX (or `9` on the RSSI screen); background: `SK1+4`*
 
 A software AFSK 1200 demodulator runs on the FM RX audio the HR-C6000
 sends over I2S (8 kHz): mark/space correlators, four slicers covering
@@ -631,8 +631,12 @@ frequency it listens on (`144.800`, the channel / VFO RX frequency). The view
 number sits right in the title bar; `MSG n` takes its place while there are
 unread messages.
 
-* **frames** — last 8 frames; `*` shows the selected one raw (full TNC2
-  line + hex dump),
+* **frames** — last 8 frames; `*` opens the selected one decoded: station,
+  type (`WEATHER`, `MIC-E`, `OBJECT`, `MESSAGE`, `TELEMETRY`...), its values in
+  metric units, locator and distance, and under a line the comment with
+  everything that was not decoded, as received. `UP` / `DOWN` go through a long
+  text, then to the next frame. `*` again shows the frame raw (full TNC2 line +
+  hex dump), `RED` goes back one step,
 * **stations** — last heard stations / objects with distance, bearing, age,
   speed and course,
 * **radar** — north-up plot around your position, auto range; the GPS
@@ -651,7 +655,7 @@ unread messages.
   profile's SSID. Messages and ACKs use its QSY frequency when set.
 
 The DTMF (Goertzel, twist / energy checks), CW (repeater IDs, with WPM and
-tone) and STQC selcall decoders have their own screen, *main menu → Decoders*.
+tone) and STQC selcall decoders have their own screen, *main menu → Data*.
 
 Positions are decoded from uncompressed, compressed and Mic-E reports,
 objects and items. Own position: GPS fix, else the location from the
@@ -681,7 +685,7 @@ frames that already went through this digi, duplicates within 30 s (source,
 destination and text, the path is ignored), `WIDEn-N` above *Digi max*,
 frames with 8 hops already, truncated or longer than 195 bytes.
 
-* *Digi call*: SSID of the digi (default `-1`); the callsign is the radio name.
+* *Digi SSID*: SSID of the digi (default `-1`); the callsign is the radio name.
 * *Digi alias*: optional extra name the digi answers to (e.g. `EMCOM` for an
   exercise), `GREEN` edits it, empty = none.
 * *Digi power*: TX power of the relays (default 1 W, *Channel*: the channel power).
@@ -703,7 +707,7 @@ offset `0xE00`). The rewrite, duplicate filter and rate limit have host tests
 
 Check your licence conditions before leaving an automatic relay unattended.
 
-### Satellites — *main menu → Satellite*
+### Satellites — *main menu → Location → Satellite*
 
 Pass predictions from the TLEs in the codeplug (CPS), Doppler corrected RX /
 TX. In the EMCOM style the four views share the fork look (title with the
@@ -730,7 +734,7 @@ view number, status strip, key bar):
 * **Sky plot (3/4)** and **pass details (4/4)** (`▲▼` switch views, `◄►`
   step through the passes, `RED` back to the list).
 
-### SSTV receive — *main menu → SSTV*
+### SSTV receive — *main menu → Data → SSTV*
 
 Picture receive on FM: Robot 36/72, Martin M1/M2, Scottie S1/S2,
 PD 90/120/180 (the ISS uses PD 120 on 145.800). The mode comes from the VIS
@@ -787,7 +791,7 @@ The entry is above the band squelch entries. With *Global SQL* `On`, FM
 reception and DMR carrier detection share one squelch level across channels,
 VFOs and power cycles. Turning it on copies the current FM level or the band
 default in DMR. With *Global SQL* `Off` (the default), FM uses the channel or
-VFO setting, or the band default when set to `Master`. DMR uses the band default.
+VFO setting, or the band default when set to `Main`. DMR uses the band default.
 
 In FM, use `UP` / `DOWN` on the RT3S / MD-UV380 or `◄` / `►` on the RT84 /
 DM-1701 to adjust squelch from the channel or VFO screen. On RSSI, use

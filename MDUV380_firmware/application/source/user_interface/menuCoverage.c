@@ -14,6 +14,7 @@
  */
 #include <math.h>
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
 #include "user_interface/uiLocalisation.h"
@@ -79,19 +80,6 @@ static bool carrier(void)
 	return (LedRead(LED_GREEN) || ((audioAmpGetStatus() & AUDIO_AMP_CHANNEL_RF) != 0));
 }
 
-static void sUnits(int dBm, char *buf, size_t size)
-{
-	if (dBm > -93)
-	{
-		snprintf(buf, size, "S9+%d", (dBm + 93));
-	}
-	else
-	{
-		int s = (9 + ((dBm + 93) / 6));
-		snprintf(buf, size, "S%d", ((s < 0) ? 0 : s));
-	}
-}
-
 static void text(int16_t x, int16_t y, const char *s, ucFont_t font, themeItem_t fg)
 {
 	displayThemeApply(fg, THEME_ITEM_BG);
@@ -151,7 +139,7 @@ static void updateScreenEmcom(void)
 	// level: dBm big, S units, carrier, a word for the level
 	snprintf(buf, sizeof(buf), "%d", dBm);
 	emcomUiText(2, y, buf, FONT_SIZE_4, levelColour(dBm), false);
-	sUnits(dBm, buf, sizeof(buf));
+	uiFormatSUnits(buf, sizeof(buf), dBm);
 	emcomUiText(84, (y + 2), buf, FONT_SIZE_3, THEME_ITEM_FG_DEFAULT, false);
 	emcomUiChip((DISPLAY_SIZE_X - 2), (y + 5), (carrier() ? "RF" : "--"), (carrier() ? THEME_ITEM_FG_RSSI_BAR : THEME_ITEM_FG_DECORATION),
 			(carrier() ? EMCOM_CHIP_SOLID : EMCOM_CHIP_OUTLINE), true);
@@ -277,7 +265,7 @@ static void updateScreen(void)
 	int16_t y = (MENU_HEADER_HEIGHT + 2);
 	snprintf(buf, sizeof(buf), "%d", dBm);
 	text(2, y, buf, FONT_SIZE_4, level);
-	sUnits(dBm, buf, sizeof(buf));
+	uiFormatSUnits(buf, sizeof(buf), dBm);
 	text(84, (y + 2), buf, FONT_SIZE_3, THEME_ITEM_FG_DEFAULT);
 	text(84, (y + 20), (carrier() ? "dBm  SIGNAL" : "dBm  noise"), FONT_SIZE_1, (carrier() ? THEME_ITEM_FG_RSSI_BAR : THEME_ITEM_FG_DECORATION));
 
@@ -420,7 +408,7 @@ static void announce(bool header)
 	voicePromptsAppendPrompt(PROMPT_SILENCE);
 	snprintf(buf, sizeof(buf), "%d DBM", dBm);
 	voicePromptsAppendString(buf);
-	sUnits(dBm, buf, sizeof(buf));
+	uiFormatSUnits(buf, sizeof(buf), dBm);
 	voicePromptsAppendString(buf);
 	voicePromptsAppendPrompt(PROMPT_SILENCE);
 	snprintf(buf, sizeof(buf), "PTS %u", (unsigned)fieldCoverageCount());

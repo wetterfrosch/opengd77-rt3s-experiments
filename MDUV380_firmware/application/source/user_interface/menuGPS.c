@@ -26,6 +26,7 @@
  *
  */
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
 #include "user_interface/uiLocalisation.h"
@@ -1164,30 +1165,6 @@ static void emBigChip(int16_t x, int16_t y, const char *text, themeItem_t colour
 	displayPrintCore((x + 3), (y + 1), text, FONT_SIZE_3, TEXT_ALIGN_LEFT, true);
 }
 
-static void emKeyBar(const char *keys)
-{
-	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
-	displayFillRect(0, EM_KEYBAR_Y, DISPLAY_SIZE_X, EM_KEYBAR_H, false);
-	emText(3, (EM_KEYBAR_Y + 2), keys, FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
-}
-
-// "45s", "3:12", "1:02:03"
-static void emDuration(char *buf, size_t size, uint32_t secs)
-{
-	if (secs >= 3600U)
-	{
-		snprintf(buf, size, "%u:%02u:%02u", (unsigned)MIN((secs / 3600U), 99U), (unsigned)((secs / 60U) % 60U), (unsigned)(secs % 60U));
-	}
-	else if (secs >= 60U)
-	{
-		snprintf(buf, size, "%u:%02u", (unsigned)(secs / 60U), (unsigned)(secs % 60U));
-	}
-	else
-	{
-		snprintf(buf, size, "%us", (unsigned)secs);
-	}
-}
-
 // 7 x 7 legend / plot symbol, top left at (x, y)
 static void emSymbol(int16_t x, int16_t y, emSymbol_t symbol, bool filled, themeItem_t colour, themeItem_t bg)
 {
@@ -1426,14 +1403,14 @@ static void emOffBody(void)
 	{
 		emText(4, (y + 30), "No GPS receiver found.", FONT_SIZE_1, THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
 		emText(4, (y + 42), "Checked at power on.", FONT_SIZE_1, THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-		emKeyBar("UP/DN PAGE  RED EXIT");
+		emcomUiKeyBar("UP/DN PAGE  RED EXIT");
 	}
 	else
 	{
 		emText(4, (y + 30), "The receiver is off.", FONT_SIZE_1, THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
 		emText(4, (y + 42), "SK2+GREEN turns it on", FONT_SIZE_1, THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
 		emText(4, (y + 52), "(or Options > General).", FONT_SIZE_1, THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-		emKeyBar("SK2+GRN GPS ON  RED EXIT");
+		emcomUiKeyBar("SK2+GRN GPS ON  RED EXIT");
 	}
 }
 
@@ -1480,7 +1457,7 @@ static void emStatusPage(void)
 	else
 	{
 		// time since the receiver was turned on / lost its fix
-		emDuration(buf, sizeof(buf), emSearchSecs());
+		uiFormatDuration(buf, sizeof(buf), emSearchSecs());
 		emTextRight((DISPLAY_SIZE_X - 2), (y + 1), buf, FONT_SIZE_3, THEME_ITEM_FG_RSSI_BAR_S9P, THEME_ITEM_BG);
 		if (strlen(buf) <= 7) // not beside a 10 hour search, the fix field is there
 		{
@@ -1571,7 +1548,7 @@ static void emStatusPage(void)
 
 	if (gpsLastTtffSecs() != 0U)
 	{
-		emDuration(buf, sizeof(buf), gpsLastTtffSecs());
+		uiFormatDuration(buf, sizeof(buf), gpsLastTtffSecs());
 		emKeyValue((DISPLAY_SIZE_X - 2), y, "TTFF", buf, THEME_ITEM_FG_DEFAULT, true);
 	}
 
@@ -1591,7 +1568,7 @@ static void emStatusPage(void)
 		emTextRight((DISPLAY_SIZE_X - 2), y, "NMEA>USB", FONT_SIZE_1, THEME_ITEM_FG_RX_FREQ, THEME_ITEM_BG);
 	}
 
-	emKeyBar("UP/DN PAGE  SK2+RED OFF");
+	emcomUiKeyBar("UP/DN PAGE  SK2+RED OFF");
 }
 
 static int16_t emSnrY(int8_t snr)
@@ -1616,7 +1593,7 @@ static void emSignalPage(void)
 		return;
 	}
 
-	emKeyBar("UP/DN PAGE  RED EXIT");
+	emcomUiKeyBar("UP/DN PAGE  RED EXIT");
 
 	if (n == 0)
 	{
@@ -1625,7 +1602,7 @@ static void emSignalPage(void)
 		{
 			char t[12];
 
-			emDuration(t, sizeof(t), emSearchSecs());
+			uiFormatDuration(t, sizeof(t), emSearchSecs());
 			snprintf(buf, sizeof(buf), "Searching: %s", t);
 			emText(((DISPLAY_SIZE_X - emTextWidth(buf, FONT_SIZE_1)) / 2), 70, buf, FONT_SIZE_1, THEME_ITEM_FG_RSSI_BAR_S9P, THEME_ITEM_BG);
 		}
@@ -1765,7 +1742,7 @@ static void emSkyPage(void)
 		return;
 	}
 
-	emKeyBar("UP/DN PAGE  RED EXIT");
+	emcomUiKeyBar("UP/DN PAGE  RED EXIT");
 
 	// Grid
 	displayThemeApply(THEME_ITEM_FG_POLAR_DRAWING, THEME_ITEM_BG);

@@ -30,6 +30,7 @@
 #include "user_interface/uiLocalisation.h"
 #include "user_interface/uiUtilities.h"
 #include "user_interface/menuTiles.h"
+#include "user_interface/menuHelp.h"
 #include "user_interface/uiEmcom.h"
 #include "user_interface/uiIcons.h"
 
@@ -123,7 +124,7 @@ static uiIcon_t menuIcon(const menuItemNewData_t *item)
 		case MENU_STRING_DECODER_STQC: return UI_ICON_STQC;
 		case MENU_STRING_DECODER_POCSAG: return UI_ICON_POCSAG;
 		case MENU_STRING_KEYPAD_LOCK:  return UI_ICON_LOCK;
-		case MENU_STRING_PTT_LOCK:     return UI_ICON_PTTLOCK;
+		case MENU_STRING_HELP:         return UI_ICON_HELP;
 		default:                       break;
 	}
 
@@ -268,10 +269,6 @@ static void tileName(const menuItemNewData_t *item, char *buf)
 	{
 		name = "Lock";
 	}
-	else if (item->stringOffset == MENU_STRING_PTT_LOCK)
-	{
-		name = "PTTlck";
-	}
 #endif
 
 	if (strlen(name) <= maxChars)
@@ -308,7 +305,7 @@ static void updateGridScreen(const char *title)
 	int sel = menuDataGlobal.currentItemIndex;
 
 	displayClearBuf();
-	menuDisplayTitle(title);
+	menuDisplayTitleCounter(title, "#?"); // hold #: help
 
 	for (int k = 0; (k < menuDataGlobal.numItems) && (k < MENU_TILES_MAX); k++)
 	{
@@ -347,18 +344,34 @@ static void updateGridScreen(const char *title)
 #endif
 
 // '*' and '#' of the main menu
-static void lockFromMenu(bool ptt)
+static void lockFromMenu(void)
 {
-	if (ptt)
-	{
-		PTTLocked = !PTTLocked;
-	}
-	else
-	{
-		keypadLocked = true;
-	}
+	keypadLocked = true;
 	menuSystemPopAllAndDisplayRootMenu();
 	menuSystemPushNewMenu(UI_LOCK_SCREEN);
+}
+
+// See menuHelp.h
+bool menuDisplayListHelpItem(int n, menuHelpItem_t *help)
+{
+	int menu = menuSystemGetCurrentMenuNumber();
+	bool isMenu = ((menu == MENU_MAIN_MENU) || (menu == MENU_CONTACTS_MENU) || (menu == MENU_OPTIONS)
+#if defined(HAS_SSTV_MENU)
+			|| ((menu >= MENU_GROUP_SIGNAL) && (menu <= MENU_GROUP_INFO))
+#endif
+			);
+
+	if ((isMenu == false) || (n >= menuDataGlobal.numItems))
+	{
+		return false;
+	}
+
+	const menuItemNewData_t *item = &menuDataGlobal.currentMenuList[n];
+	help->item = (((item->menuNum == -1) || (item->menuNum == MENU_DECODERS)) ? item->stringOffset : item->menuNum);
+	help->key = menuTilesKey(n);
+	help->name = menuItemName(item);
+	help->selected = (n == menuDataGlobal.currentItemIndex);
+	return true;
 }
 
 static void openEntry(const menuItemNewData_t *item)
@@ -374,9 +387,13 @@ static void openEntry(const menuItemNewData_t *item)
 		menuSystemPushNewMenu(item->menuNum);
 	}
 #if defined(HAS_SSTV_MENU)
-	else if ((item->stringOffset == MENU_STRING_KEYPAD_LOCK) || (item->stringOffset == MENU_STRING_PTT_LOCK))
+	else if (item->stringOffset == MENU_STRING_KEYPAD_LOCK)
 	{
-		lockFromMenu(item->stringOffset == MENU_STRING_PTT_LOCK);
+		lockFromMenu();
+	}
+	else
+	{
+		menuHelpOpen();
 	}
 #endif
 }
@@ -538,12 +555,7 @@ static void handleEvent(uiEvent_t *ev)
 	}
 	else if (KEYCHECK_SHORTUP(ev->keys, KEY_STAR) && (menuSystemGetCurrentMenuNumber() == MENU_MAIN_MENU))
 	{
-		lockFromMenu(false);
-		return;
-	}
-	else if (KEYCHECK_SHORTUP(ev->keys, KEY_HASH) && (menuSystemGetCurrentMenuNumber() == MENU_MAIN_MENU))
-	{
-		lockFromMenu(true);
+		lockFromMenu();
 		return;
 	}
 	else if (KEYCHECK_SHORTUP_NUMBER(ev->keys) && (BUTTONCHECK_DOWN(ev, BUTTON_SK2)) && (quickkeySk2Held == false))

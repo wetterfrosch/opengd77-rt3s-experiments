@@ -26,6 +26,7 @@
  */
 #include <time.h>
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "utils.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiLocalisation.h"
@@ -161,37 +162,6 @@ static int16_t emChip(int16_t x, const char *text, themeItem_t colour)
 	return w;
 }
 
-static void emStrip(void)
-{
-	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
-	displayFillRect(0, EM_STRIP_Y, DISPLAY_SIZE_X, EM_STRIP_H, false);
-}
-
-static void emKeyBar(const char *keys)
-{
-	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
-	displayFillRect(0, EM_KEYBAR_Y, DISPLAY_SIZE_X, EM_KEYBAR_H, false);
-	emText(3, (EM_KEYBAR_Y + 2), keys, FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
-	displayThemeResetToDefault();
-}
-
-// "3:12", "1:02:03", "45s"
-static void emDuration(char *buf, size_t size, uint32_t secs)
-{
-	if (secs >= 3600U)
-	{
-		snprintf(buf, size, "%u:%02u:%02u", (unsigned)(secs / 3600U), (unsigned)((secs / 60U) % 60U), (unsigned)(secs % 60U));
-	}
-	else if (secs >= 60U)
-	{
-		snprintf(buf, size, "%u:%02u", (unsigned)(secs / 60U), (unsigned)(secs % 60U));
-	}
-	else
-	{
-		snprintf(buf, size, "%us", (unsigned)secs);
-	}
-}
-
 static int32_t emLocalOffset(void)
 {
 	return ((nonVolatileSettings.timezone & 0x80) ? (((nonVolatileSettings.timezone & 0x7F) - 64) * (15 * 60)) : 0);
@@ -208,7 +178,7 @@ static void emPositionStrip(void)
 	fromGps = ((SETTINGS_GPS_MODE_GET(nonVolatileSettings) >= GPS_MODE_ON) && ((gpsData.Status & GPS_STATUS_HAS_FIX) != 0));
 #endif
 
-	emStrip();
+	emcomUiStrip();
 
 	if (settingsLocationIsValid())
 	{
@@ -236,7 +206,7 @@ static void emListFrame(void)
 	displayClearBuf();
 	emTitle(currentLanguage->satellite);
 	emPositionStrip();
-	emKeyBar("GREEN OPEN * POS RED EXIT");
+	emcomUiKeyBar("GREEN OPEN * POS RED EXIT");
 }
 
 static void emPredicting(void)
@@ -306,12 +276,12 @@ static themeItem_t emPassState(char *buf, size_t size)
 
 	if (now < p->satelliteAOS)
 	{
-		emDuration(t, sizeof(t), (p->satelliteAOS - now));
+		uiFormatDuration(t, sizeof(t), (p->satelliteAOS - now));
 		snprintf(buf, size, "AOS in %s", t);
 		return THEME_ITEM_FG_RSSI_BAR_S9P;
 	}
 
-	emDuration(t, sizeof(t), (p->satelliteLOS - now));
+	uiFormatDuration(t, sizeof(t), (p->satelliteLOS - now));
 	snprintf(buf, size, "LOS in %s", t);
 	return THEME_ITEM_FG_RSSI_BAR;
 }
@@ -345,7 +315,7 @@ static void emSelected(const char *freqName)
 	displayClearBuf();
 	emTitle(currentActiveSatellite->name);
 
-	emStrip();
+	emcomUiStrip();
 	int16_t x = (int16_t)(2 + emChip(2, freqName, THEME_ITEM_FG_RX_FREQ) + 4);
 	emText(x, (EM_STRIP_Y + 2), "DOPPLER", FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
 	snprintf(buf, sizeof(buf), "%s%s", getPowerLevel(powerLevel), getPowerLevelUnit(powerLevel));
@@ -381,9 +351,9 @@ static void emSelected(const char *freqName)
 	emText(4, (y + 10), buf, FONT_SIZE_1, THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
 
 #if defined(HAS_SSTV_MENU) && defined(I2S_APRS_RX)
-	emKeyBar(satelliteIsISS() ? "1-4 QRG  9 SSTV  RED LIST" : "1-3 QRG  9 SSTV  RED LIST");
+	emcomUiKeyBar(satelliteIsISS() ? "1-4 QRG  9 SSTV  RED LIST" : "1-3 QRG  9 SSTV  RED LIST");
 #else
-	emKeyBar(satelliteIsISS() ? "1-4 QRG  # NEXT  RED LIST" : "1-3 QRG  # NEXT  RED LIST");
+	emcomUiKeyBar(satelliteIsISS() ? "1-4 QRG  # NEXT  RED LIST" : "1-3 QRG  # NEXT  RED LIST");
 #endif
 	displayRender();
 }
@@ -393,8 +363,8 @@ static void emPolarFrame(void)
 {
 	displayClearBuf();
 	emTitle(currentActiveSatellite->name);
-	emStrip();
-	emKeyBar("UP/DN VIEW # NEXT RED LIST");
+	emcomUiStrip();
+	emcomUiKeyBar("UP/DN VIEW # NEXT RED LIST");
 
 	displayThemeApply(THEME_ITEM_FG_POLAR_DRAWING, THEME_ITEM_BG);
 	displayDrawCircle(EM_POLAR_CX, EM_POLAR_CY, EM_POLAR_R, true);
@@ -421,7 +391,7 @@ static void emPolarLive(void)
 	int16_t h = (int16_t)(EM_KEYBAR_Y - (EM_STRIP_Y + EM_STRIP_H) - 2);
 	int lvl = MIN(MAX(0, (rssi - SMETER_S0)), (SMETER_S9 - SMETER_S0));
 
-	emStrip();
+	emcomUiStrip();
 	if (currentActiveSatellite->predictions.numPasses > 0)
 	{
 		snprintf(buf, sizeof(buf), "%s %u/%u", currentLanguage->pass, (unsigned)(currentActiveSatellite->predictions.selectedPassNumber + 1), (unsigned)currentActiveSatellite->predictions.numPasses);
@@ -447,7 +417,7 @@ static void emPrediction(satellitePass_t *pass)
 
 	displayClearBuf();
 	emTitle(sat->name);
-	emStrip();
+	emcomUiStrip();
 
 	if (sat->predictions.numPasses > 0)
 	{
@@ -475,7 +445,7 @@ static void emPrediction(satellitePass_t *pass)
 		snprintf(buf, sizeof(buf), "%u%c", (unsigned)satelliteGetMaximumElevation(sat, sat->predictions.selectedPassNumber), 176);
 		emText(28, y, buf, FONT_SIZE_3, THEME_ITEM_FG_RSSI_BAR, THEME_ITEM_BG);
 
-		emDuration(buf, sizeof(buf), pass->satelliteLOS - pass->satelliteAOS);
+		uiFormatDuration(buf, sizeof(buf), pass->satelliteLOS - pass->satelliteAOS);
 		emTextRight((DISPLAY_SIZE_X - 4), y, buf, FONT_SIZE_3, THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
 		emText(84, (y + 5), "DUR", FONT_SIZE_1, THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
 	}
@@ -484,7 +454,7 @@ static void emPrediction(satellitePass_t *pass)
 		emText(4, (y + 12), currentLanguage->list_empty, FONT_SIZE_3, THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
 	}
 
-	emKeyBar("</> PASS  SK2+GRN ALARM");
+	emcomUiKeyBar("</> PASS  SK2+GRN ALARM");
 	displayRender();
 }
 #endif
@@ -685,7 +655,7 @@ static void updateScreen(uiEvent_t *ev, bool firstRun, bool announceVP)
 #if defined(HAS_EMCOM_UI)
 			if (emcomStyleEnabled())
 			{
-				emKeyBar("RED EXIT");
+				emcomUiKeyBar("RED EXIT");
 			}
 #endif
 			displayRender();
@@ -971,7 +941,7 @@ static void updateScreen(uiEvent_t *ev, bool firstRun, bool announceVP)
 
 								if (before)
 								{
-									emDuration(buffer, SCREEN_LINE_BUFFER_SIZE, displayedPassTimeDiff);
+									uiFormatDuration(buffer, SCREEN_LINE_BUFFER_SIZE, displayedPassTimeDiff);
 								}
 								else
 								{
@@ -1150,9 +1120,9 @@ static void updateScreen(uiEvent_t *ev, bool firstRun, bool announceVP)
 					{
 						displayClearBuf();
 						emTitle(currentActiveSatellite->name);
-						emStrip();
+						emcomUiStrip();
 						emText(4, ((DISPLAY_SIZE_Y / 2) - 8), buf, FONT_SIZE_3, THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
-						emKeyBar("UP/DN VIEW # NEXT RED LIST");
+						emcomUiKeyBar("UP/DN VIEW # NEXT RED LIST");
 					}
 					else
 #endif

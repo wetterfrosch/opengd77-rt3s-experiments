@@ -19,6 +19,7 @@
  * strictly forbidden (see license.txt).
  */
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "functions/trx.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
@@ -375,9 +376,7 @@ static void drawPictureBarEmcom(const sstvRxStatus_t *st, const aprsRxStatus_t *
 	}
 	else
 	{
-		uint32_t f = currentChannelData->rxFreq; // 10 Hz units
-
-		snprintf(middle, sizeof(middle), "%u.%03u", (unsigned)(f / 100000U), (unsigned)((f % 100000U) / 100U));
+		uiFormatFrequency(middle, sizeof(middle), currentChannelData->rxFreq);
 	}
 
 	if (st->state == SSTV_RX_RECEIVING)
@@ -544,7 +543,7 @@ static void galleryFreqText(uint32_t f, bool full, char *buf, size_t size)
 	}
 	else
 	{
-		snprintf(buf, size, "%u.%03u", (unsigned)(f / 100000U), (unsigned)((f % 100000U) / 100U));
+		uiFormatFrequency(buf, size, f);
 	}
 }
 

@@ -23,15 +23,17 @@ One exception, on the owner's request: `rssi-history-graph` (signal graph on the
   **The knob never leaves the menu level** and nothing has to be closed. Numbers, tones, power and frequencies: a slider in the
   line at the bottom, live and as soon as the tile is selected. Words: a box beside the tile, gone after 2 s or with the next
   key. Two values: only the tile changes. (A list over the whole page was refused: "these are submenus".) A tile only opens at once when the knob cannot set the value it
-  shows (Name, Location). The line at the bottom has the setting with its whole value. Entries that do not apply (FM / DMR) are not shown.
+  shows (Name). The line at the bottom has the setting with its whole value. Entries that do not apply (FM / DMR) are not shown.
 - **Colours tell something, never decorate.** Settings pages: the number of a tile is green, its name light grey, the value
   bold white or in its colour. The selection is grey, the main menu and its groups keep green.
-  Values: green = good, default; orange = warning; red = faulty. Rx is green, Tx is red. "On" is green and "Off" is red in all
-  submenus; only an "On" that stops or risks something (TX inhibit, PTT latch, VOX, locked channels) is orange.
+  Values: green = good, default; orange = warning; red = faulty. Numbers, frequencies and tones have no colour. "On" is green and "Off" is red,
+  always (orange for a risky "On" was refused).
   Other settings get a colour only when their state matters; plain values are white, n/a is grey.
 - **All submenus use this grid**, also the pages behind a tile and the quick menus (asked for twice). Rows are only for lists
   whose length depends on the codeplug or the user: zones, contacts, Waypoints, Sked, and the colours of a theme.
   A text to type (name, number) is a line alone on the screen.
+- **`#` is help** (`#?` on the right of the title). In the main menu it is the tile `(?)` Help. Where `#` has a tile or types a
+  value it has to be held. Every position has a text, in plain English. The PTT lock of the menu was removed for it.
 - **Titles show the path** (EMCOM style): `OPTIONS > APRS`, `DISPLAY > LIGHT`. It is shortened when the title is long. On the
   right of the title there is only a page or a position.
 - **All receive screens have the same places**: below the title the state on the left, then level or counts, the receive
@@ -39,11 +41,14 @@ One exception, on the owner's request: `rssi-history-graph` (signal graph on the
 - **Every list with up to 10 entries** shows row numbers, and the number key opens the row. Longer lists have no numbers.
 - **Stored quickkeys keep working.** Do not change existing values of `enum MENU_SCREENS` (IDs up to 31 are stored),
   of `quickkeyAction_t`, or the entry positions in the option lists and `CH_DETAILS_*`. New values go at the end.
+- **Rx and Tx frequency are separate tiles**, each moves alone (asked for; before, Tx went along). Shifts: their own value.
+- **KISS.** One place for each idea; look for something that exists before adding a function.
 - **RAM and flash are scarce.** Measure both after each change.
+- **The user guide is `menu-guide.md`.** Its tables have the texts of `menuHelp.c`; a new entry or text belongs in both.
 
 ## How it is built
 
-- `tileColour()` of a page: the colour of each value (`TILE_GOOD`, `TILE_WARNING`, `TILE_FAULT`, `TILE_RX`, `TILE_TX`).
+- `tileColour()` of a page: the colour of each value (`TILE_GOOD`, `TILE_WARNING`, `TILE_FAULT`).
 - `mainMenuItems[]` and `group...Items[]` in `menuSystem.c`: the entries of each menu.
 - `menuTiles.c` / `.h`: geometry, soft keys, and the engine of the settings pages. The order of the entries is
   1 .. 9, 0, *, #. A page keeps its own code for each entry and has a table `pageTilesTable[]` (Channel details: `tilesFM[]`,
@@ -53,6 +58,9 @@ One exception, on the owner's request: `rssi-history-graph` (signal graph on the
   everything back. So a page must (1) wrap what acts at once (hardware, saving) in `MENU_PAGE_EFFECT()`, and (2) name in
   `pageState[]` what the knob changes besides `nonVolatileSettings`. Nothing is drawn on the display meanwhile.
 - `tileRange()` of a page: position of a frequency in its band, for the slider (too many values to step through).
+- `menuHelp.c`: all help texts. A new entry of a page needs its text at the same place as in the enum of the page, with the same
+  `#if`; a new menu needs a line in `menus[]`.
+- `uiFormat.c`: age, duration, S units and frequency as text, for all screens. Use these, do not write another one.
 - `rowNames[]` of a page: the short names on the second pages, by entry. `noKnob`: entries the knob does not set. `picks`: entries whose key does what `GREEN` does.
 - `tileNames[]` in `menuDisplayMenuList.c`: short names of menu entries, 6 characters. The full name is below the tiles.
 - `menuTiles.c`, the tables, and the pages Channel details, Contact details, Quickkeys and Themes are after the codec
@@ -67,13 +75,14 @@ One exception, on the owner's request: `rssi-history-graph` (signal graph on the
 
 | | upstream main | this branch |
 |---|---|---|
-| Main RAM free | 6120 | 4992 |
-| Flash free below the codec (`0x807537C`) | 16564 | 26436 |
+| Main RAM free | 6120 | 4968 |
+| Flash free below the codec (`0x807537C`) | 16564 | 26972 |
 
 About 930 bytes of the RAM are the history of the RSSI graph, the menu itself needs about 200.
 
 ## Working with the owner
 
+- These are changes of the UI only: do not test all variants of the radio and all knob positions, a few pictures are enough.
 - Tests of the knob: 3 steps up and 3 down for each setting with word values, not for numbers.
 - Short messages, often new ones while the work is running: they are additions, not a restart.
 - **New look: send a sample picture first**, before building and testing. If something does not fit his rule, ask.

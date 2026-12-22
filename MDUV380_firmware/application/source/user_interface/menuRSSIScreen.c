@@ -26,6 +26,7 @@
  *
  */
 #include "user_interface/uiGlobals.h"
+#include "user_interface/uiFormat.h"
 #include "functions/calibration.h"
 #include "functions/trx.h"
 #include "user_interface/menuSystem.h"
@@ -320,15 +321,7 @@ static void emcomRssiScreen(void)
 	displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
 	displayPrintCore((int16_t)(4 + (strlen(buf) * 16)), 42, "dBm", FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 
-	if (dbm >= SMETER_S9)
-	{
-		int over = (((dbm - SMETER_S9) / 10) * 10);
-		snprintf(buf, sizeof(buf), ((over > 0) ? "S9+%d" : "S9"), over);
-	}
-	else
-	{
-		snprintf(buf, sizeof(buf), "S%d", CLAMP(((dbm - SMETER_S0) / 4), 0, 9));
-	}
+	uiFormatSUnits(buf, sizeof(buf), dbm);
 	displayThemeApply(((dbm > SMETER_S9) ? THEME_ITEM_FG_RSSI_BAR_S9P : THEME_ITEM_FG_RSSI_BAR), THEME_ITEM_BG);
 	displayPrintCore((DISPLAY_SIZE_X - 3 - (int16_t)(strlen(buf) * 8)), 32, buf, FONT_SIZE_3, TEXT_ALIGN_LEFT, false);
 
