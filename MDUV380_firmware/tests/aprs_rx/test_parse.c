@@ -153,6 +153,15 @@ int main(void)
 		if (!good) fails++;
 	}
 	{
+		// position of the station inside a third-party frame (station list)
+		aprsRxParsed_t p; aprsRxPosition_t pos;
+		const char *info = "}DL1ABC-9>APRS,TCPIP,DB0IGT-10*:!5231.20N/01324.60E>Test";
+		mkFrame(&f, "DB0IGT", 10, "APRS", info, (int)strlen(info));
+		int good = aprsRxParse(&f, &p) && aprsRxUnwrapThirdParty(&p) && aprsRxParsePosition(&p, &pos) &&
+				(strcmp(pos.name, "DL1ABC-9") == 0) && (fabs(pos.lat - 52.52) < 0.0005) && (fabs(pos.lon - 13.41) < 0.0005);
+		printf("%-4s 3rd: position of the inner station\n", good ? "OK" : "FAIL"); if (!good) fails++;
+	}
+	{
 		// a normal frame is left as it is
 		aprsRxParsed_t p;
 		mkFrame(&f, "SP5ABC", 0, "APRS", ":SP7TQ    :plain{1", 18);

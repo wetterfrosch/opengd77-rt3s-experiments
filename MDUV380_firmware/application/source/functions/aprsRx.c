@@ -498,6 +498,12 @@ static aprsRxStation_t *stationUpdate(const aprsRxFrame_t *frame, uint32_t now, 
 		return NULL;
 	}
 
+	// Third-party frame from an IGate: the station inside, not the IGate that sent it
+	if (aprsRxUnwrapThirdParty(&p) == false)
+	{
+		aprsRxParse(frame, &p); // broken inner header: the sender itself
+	}
+
 	*hasPos = aprsRxParsePosition(&p, &pos);
 
 	if (*hasPos && pos.killed)
