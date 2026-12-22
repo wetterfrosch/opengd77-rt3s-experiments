@@ -37,6 +37,7 @@
 #include "user_interface/uiEmcom.h"
 #include "user_interface/uiLocalisation.h"
 #include "user_interface/uiUtilities.h"
+#include "user_interface/menuTiles.h"
 #include "functions/blackout.h"
 
 
@@ -133,6 +134,71 @@ static void setClockMode(int mode)
 }
 #endif
 
+#if defined(HAS_MENU_TILES)
+// Fork: the tiles of this page, see menuTiles.h
+static bool tileItemApplies(int item)
+{
+	switch (item)
+	{
+		case DISPLAY_MENU_TIMEOUT:
+			return ((nonVolatileSettings.backlightMode == BACKLIGHT_MODE_AUTO) || (nonVolatileSettings.backlightMode == BACKLIGHT_MODE_SQUELCH) ||
+					(nonVolatileSettings.backlightMode == BACKLIGHT_MODE_BUTTONS));
+		case DISPLAY_EMCOM_PALETTE:
+			return emcomStyleEnabled();
+		default:
+			return true;
+	}
+}
+
+static const menuTileRowName_t rowNames[] MENU_TILE_CONST =
+{
+	{ DISPLAY_MENU_BRIGHTNESS, "Day" },
+	{ DISPLAY_MENU_BRIGHTNESS_NIGHT, "Night" },
+	{ DISPLAY_MENU_BRIGHTNESS_OFF, "Min" },
+	{ DISPLAY_MENU_BACKLIGHT_MODE, "Mode" },
+	{ DISPLAY_MENU_TIMEOUT, "Time" },
+	{ DISPLAY_EXTENDED_INFOS, "Info" },
+	{ DISPLAY_TIME_IN_HEADER, "Time" },
+	{ DISPLAY_BATTERY_UNIT_IN_HEADER, "Batt" },
+	{ DISPLAY_TIME_UTC_OR_LOCAL, "Clock" },
+	{ DISPLAY_TIMEZONE_VALUE, "Zone" },
+	{ DISPLAY_SET_TIME, "Set" },
+	{ DISPLAY_MENU_CONTACT_DISPLAY_ORDER, "Order" },
+	{ DISPLAY_MENU_CONTACT_DISPLAY_SPLIT_CONTACT, "Lines" },
+	{ DISPLAY_DMR_LAST_TALKER_ON_SCREEN, "Talker" },
+	{ 0, "" }
+};
+
+static const menuTile_t pageTilesTable[] MENU_TILE_CONST =
+{
+	{ "Light",  { DISPLAY_MENU_BRIGHTNESS, DISPLAY_MENU_BRIGHTNESS_NIGHT, DISPLAY_MENU_BRIGHTNESS_OFF, DISPLAY_MENU_BACKLIGHT_MODE, DISPLAY_MENU_TIMEOUT, MENU_TILE_END } },
+	{ "Night",  { DISPLAY_AUTO_NIGHT, MENU_TILE_END } },
+	{ "Invert", { DISPLAY_MENU_SCREEN_INVERT, MENU_TILE_END } },
+	{ "Style",  { DISPLAY_EMCOM_STYLE, MENU_TILE_END } },
+	{ "Palet.", { DISPLAY_EMCOM_PALETTE, MENU_TILE_END } },
+	{ "Text",   { DISPLAY_TYPE_STYLE, MENU_TILE_END } },
+	{ "Header", { DISPLAY_EXTENDED_INFOS, DISPLAY_TIME_IN_HEADER, DISPLAY_BATTERY_UNIT_IN_HEADER, MENU_TILE_END } },
+	{ "Clock",  { DISPLAY_TIME_UTC_OR_LOCAL, DISPLAY_TIMEZONE_VALUE, DISPLAY_SET_TIME, MENU_TILE_END } },
+	{ "Caller", { DISPLAY_MENU_CONTACT_DISPLAY_ORDER, DISPLAY_MENU_CONTACT_DISPLAY_SPLIT_CONTACT, DISPLAY_DMR_LAST_TALKER_ON_SCREEN, MENU_TILE_END } },
+	{ "Dist.",  { DISPLAY_SHOW_DISTANCE, MENU_TILE_END } },
+	{ "Volume", { DISPLAY_VISUAL_VOLUME, MENU_TILE_END } },
+	{ "LEDs",   { DISPLAY_ALL_LEDS_ENABLED, MENU_TILE_END } },
+};
+_Static_assert(NUM_DISPLAY_MENU_ITEMS == 22, "a new entry needs a place in pageTilesTable");
+
+static const menuTiles_t pageTiles MENU_TILE_CONST =
+{
+	.tiles = pageTilesTable,
+	.numTiles = (sizeof(pageTilesTable) / sizeof(pageTilesTable[0])),
+	.rowNames = rowNames,
+	.toggles = (MENU_TILE_BIT(DISPLAY_AUTO_NIGHT) | MENU_TILE_BIT(DISPLAY_MENU_SCREEN_INVERT) | MENU_TILE_BIT(DISPLAY_EMCOM_PALETTE) |
+			MENU_TILE_BIT(DISPLAY_TYPE_STYLE) | MENU_TILE_BIT(DISPLAY_TIME_IN_HEADER) | MENU_TILE_BIT(DISPLAY_BATTERY_UNIT_IN_HEADER) |
+			MENU_TILE_BIT(DISPLAY_SHOW_DISTANCE) | MENU_TILE_BIT(DISPLAY_VISUAL_VOLUME) | MENU_TILE_BIT(DISPLAY_ALL_LEDS_ENABLED)),
+	.actions = (MENU_TILE_BIT(DISPLAY_SET_TIME)),
+	.applies = tileItemApplies
+};
+#endif
+
 menuStatus_t menuDisplayOptions(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -156,6 +222,7 @@ menuStatus_t menuDisplayOptions(uiEvent_t *ev, bool isFirstRun)
 
 		menuSystemRegisterExitCallback(exitCallback, NULL);
 
+		MENU_PAGE_OPEN(&pageTiles);
 		updateScreen(true);
 		return (MENU_STATUS_LIST_TYPE | MENU_STATUS_SUCCESS);
 	}
@@ -165,7 +232,7 @@ menuStatus_t menuDisplayOptions(uiEvent_t *ev, bool isFirstRun)
 
 		if (ev->hasEvent || (menuDataGlobal.menuOptionsTimeout > 0))
 		{
-			handleEvent(ev);
+			MENU_PAGE_EVENT(ev, handleEvent);
 		}
 	}
 	return menuDisplayOptionsExitCode;
@@ -183,13 +250,13 @@ static void updateScreen(bool isFirstRun)
 	const char *rightSideUnitsStr;
 
 	displayClearBuf();
-	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, currentLanguage->display_options);
+	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, MENU_PAGE_TITLE(currentLanguage->display_options));
 
-	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_END_ITERATION_VALUE; i++)
+	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_PAGE_LAST_ITERATION; i++)
 	{
 		if ((settingOption == false) || (i == 0))
 		{
-			mNum = menuGetMenuOffset(NUM_DISPLAY_MENU_ITEMS, i);
+			mNum = MENU_PAGE_ITEM(NUM_DISPLAY_MENU_ITEMS, i);
 			if (mNum == MENU_OFFSET_BEFORE_FIRST_ENTRY)
 			{
 				continue;
@@ -398,7 +465,7 @@ static void updateScreen(bool isFirstRun)
 			// workaround for non standard format of line for colour display
 			snprintf(buf, SCREEN_LINE_BUFFER_SIZE, "%s:%s", leftSide, (rightSideVar[0] ? rightSideVar : (rightSideConst ? rightSideConst : "")));
 
-			if (i == 0)
+			if (mNum == menuDataGlobal.currentItemIndex)
 			{
 				bool wasPlaying = voicePromptsIsPlaying();
 
@@ -458,6 +525,7 @@ static void updateScreen(bool isFirstRun)
 		}
 	}
 
+	MENU_PAGE_FINISH();
 	displayRender();
 }
 
@@ -593,7 +661,7 @@ static void handleEvent(uiEvent_t *ev)
 					}
 
 #if defined(PLATFORM_MD380) || defined(PLATFORM_MDUV380) || defined(PLATFORM_RT84_DM1701) || defined(PLATFORM_MD2017)
-					displayLightTrigger(true);
+					MENU_PAGE_EFFECT(displayLightTrigger(true));
 #endif
 					break;
 
@@ -613,7 +681,7 @@ static void handleEvent(uiEvent_t *ev)
 
 						if ((nonVolatileSettings.backlightMode == BACKLIGHT_MODE_MANUAL) && (!displayIsLit))
 						{
-							gpioSetDisplayBacklightIntensityPercentage(nonVolatileSettings.displayBacklightPercentageOff);
+							MENU_PAGE_EFFECT(gpioSetDisplayBacklightIntensityPercentage(nonVolatileSettings.displayBacklightPercentageOff));
 						}
 					}
 					break;
@@ -624,7 +692,7 @@ static void handleEvent(uiEvent_t *ev)
 					{
 						settingsIncrement(nonVolatileSettings.displayContrast, 1);
 					}
-					displaySetContrast(nonVolatileSettings.displayContrast);
+					MENU_PAGE_EFFECT(displaySetContrast(nonVolatileSettings.displayContrast));
 					break;
 #endif
 				case DISPLAY_MENU_BACKLIGHT_MODE:
@@ -674,7 +742,7 @@ static void handleEvent(uiEvent_t *ev)
 					}
 
 #if defined(PLATFORM_MD380) || defined(PLATFORM_MDUV380) || defined(PLATFORM_RT84_DM1701) || defined(PLATFORM_MD2017)
-					displayLightTrigger(true);
+					MENU_PAGE_EFFECT(displayLightTrigger(true));
 #endif
 					break;
 #endif
@@ -729,7 +797,7 @@ static void handleEvent(uiEvent_t *ev)
 					if (emcomStyleGet() < (EMCOM_STYLE_COUNT - 1))
 					{
 						emcomStyleSet((emcomStyle_t)(emcomStyleGet() + 1)); // Classic, EMCOM, mono, contrast
-						emcomApplyStyle();
+						MENU_PAGE_EFFECT(emcomApplyStyle());
 					}
 					break;
 
@@ -737,7 +805,7 @@ static void handleEvent(uiEvent_t *ev)
 					if (emcomStyleEnabled())
 					{
 						settingsSetOptionBit(BIT_UI_EMCOM_BUILTIN_PALETTE, true);
-						emcomApplyStyle();
+						MENU_PAGE_EFFECT(emcomApplyStyle());
 					}
 					break;
 #endif
@@ -748,7 +816,7 @@ static void handleEvent(uiEvent_t *ev)
 					{
 						uint8_t state = LedRead(LED_GREEN);
 						settingsSetOptionBit(BIT_ALL_LEDS_DISABLED, false);
-						LedWriteDirect(LED_GREEN, state);
+						MENU_PAGE_EFFECT(LedWriteDirect(LED_GREEN, state));
 					}
 					break;
 #endif
@@ -838,7 +906,7 @@ static void handleEvent(uiEvent_t *ev)
 
 					checkMinBacklightValue();
 #if defined(PLATFORM_MD380) || defined(PLATFORM_MDUV380) || defined(PLATFORM_RT84_DM1701) || defined(PLATFORM_MD2017)
-					displayLightTrigger(true);
+					MENU_PAGE_EFFECT(displayLightTrigger(true));
 #endif
 					break;
 
@@ -853,7 +921,7 @@ static void handleEvent(uiEvent_t *ev)
 
 					if ((nonVolatileSettings.backlightMode == BACKLIGHT_MODE_MANUAL) && (!displayIsLit))
 					{
-						gpioSetDisplayBacklightIntensityPercentage(nonVolatileSettings.displayBacklightPercentageOff);
+						MENU_PAGE_EFFECT(gpioSetDisplayBacklightIntensityPercentage(nonVolatileSettings.displayBacklightPercentageOff));
 					}
 					break;
 
@@ -863,7 +931,7 @@ static void handleEvent(uiEvent_t *ev)
 					{
 						settingsDecrement(nonVolatileSettings.displayContrast, 1);
 					}
-					displaySetContrast(nonVolatileSettings.displayContrast);
+					MENU_PAGE_EFFECT(displaySetContrast(nonVolatileSettings.displayContrast));
 					break;
 #endif
 				case DISPLAY_MENU_BACKLIGHT_MODE:
@@ -907,7 +975,7 @@ static void handleEvent(uiEvent_t *ev)
 
 					checkMinBacklightValue();
 #if defined(PLATFORM_MD380) || defined(PLATFORM_MDUV380) || defined(PLATFORM_RT84_DM1701) || defined(PLATFORM_MD2017)
-					displayLightTrigger(true);
+					MENU_PAGE_EFFECT(displayLightTrigger(true));
 #endif
 					break;
 #endif
@@ -962,7 +1030,7 @@ static void handleEvent(uiEvent_t *ev)
 					if (emcomStyleGet() > EMCOM_STYLE_CLASSIC)
 					{
 						emcomStyleSet((emcomStyle_t)(emcomStyleGet() - 1));
-						emcomApplyStyle();
+						MENU_PAGE_EFFECT(emcomApplyStyle());
 					}
 					break;
 
@@ -970,7 +1038,7 @@ static void handleEvent(uiEvent_t *ev)
 					if (emcomStyleEnabled())
 					{
 						settingsSetOptionBit(BIT_UI_EMCOM_BUILTIN_PALETTE, false);
-						emcomApplyStyle();
+						MENU_PAGE_EFFECT(emcomApplyStyle());
 					}
 					break;
 #endif
@@ -979,7 +1047,7 @@ static void handleEvent(uiEvent_t *ev)
 				case DISPLAY_ALL_LEDS_ENABLED:
 					if (settingsIsOptionBitSet(BIT_ALL_LEDS_DISABLED) == false)
 					{
-						LedWriteDirect(LED_GREEN, 0);
+						MENU_PAGE_EFFECT(LedWriteDirect(LED_GREEN, 0));
 						settingsSetOptionBit(BIT_ALL_LEDS_DISABLED, true);
 					}
 					break;
@@ -1070,7 +1138,7 @@ static void updateBacklightMode(uint8_t mode)
 				settingsSet(nonVolatileSettings.backLightTimeout, (uint8_t) BACKLIGHT_TIMEOUT_STEP);
 			}
 		case BACKLIGHT_MODE_AUTO:
-			displayLightTrigger(true);
+			MENU_PAGE_EFFECT(displayLightTrigger(true));
 			break;
 	}
 }
@@ -1085,7 +1153,7 @@ static void setDisplayInvert(bool invert)
 	settingsSetOptionBit(BIT_INVERSE_VIDEO, invert);
 	// Need to perform a full reset on the display to change back to non-inverted
 #if defined(PLATFORM_MD380) || defined(PLATFORM_MDUV380) || defined(PLATFORM_RT84_DM1701) || defined(PLATFORM_MD2017)
-	displaySetInvertedState(settingsIsOptionBitSet(BIT_INVERSE_VIDEO));
+	MENU_PAGE_EFFECT(displaySetInvertedState(settingsIsOptionBitSet(BIT_INVERSE_VIDEO)));
 #else
 	displayInit(settingsIsOptionBitSet(BIT_INVERSE_VIDEO));
 #endif

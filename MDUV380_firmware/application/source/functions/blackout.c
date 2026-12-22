@@ -12,6 +12,7 @@
 #include "io/LEDs.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiGlobals.h"
+#include "user_interface/menuTiles.h"
 
 typedef struct
 {
@@ -26,7 +27,11 @@ static bool active = false;
 
 bool blackoutActive(void)
 {
+#if defined(HAS_MENU_TILES)
+	return (active || menuTilesQuiet()); // no voice prompts while the values are listed
+#else
 	return active;
+#endif
 }
 
 static void blackoutValues(blackoutBacklight_t *b)

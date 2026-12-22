@@ -4,23 +4,16 @@
 #include <stdio.h>
 #include "functions/rssiHistory.h"
 
-// One column is stored as two bytes: dBm + RSSI_HISTORY_OFFSET, clamped to 2..255,
-// so -198..+55 dBm. A stored 0 is an empty column, 1 is a gap.
-#define RSSI_HISTORY_OFFSET      200
-#define RSSI_HISTORY_RAW_EMPTY     0
-#define RSSI_HISTORY_RAW_GAP       1
-#define RSSI_HISTORY_RAW_MIN       2
-#define RSSI_HISTORY_RAW_MAX     255
+// One column is stored in 12 bits: the highest and the lowest level in steps of 2 dB from RSSI_HISTORY_MIN_DBM.
+// A pixel of the graph is 2 to 4 dB. S9 (-93 dBm) is on the edge of a step
+#define RSSI_HISTORY_MIN_DBM   (-143)
+#define RSSI_HISTORY_STEP        2
+#define RSSI_HISTORY_LEVEL_MAX  62
+#define COLUMN_GAP           0xFFF
 
 typedef struct
 {
-	uint8_t min;
-	uint8_t max;
-} rssiHistoryColumn_t;
-
-typedef struct
-{
-	rssiHistoryColumn_t columns[RSSI_HISTORY_COLUMNS];
+	uint8_t columns[(RSSI_HISTORY_COLUMNS * 3) / 2];
 	uint16_t head;   // where the next completed column goes
 	uint16_t count;  // completed columns stored
 	uint8_t accMin;  // column being filled
@@ -36,33 +29,49 @@ static rssiHistoryScale_t scales[RSSI_HISTORY_NUM_SCALES];
 
 static uint8_t encode(int dbm)
 {
-	int v = dbm + RSSI_HISTORY_OFFSET;
+	int v = ((dbm - RSSI_HISTORY_MIN_DBM) / RSSI_HISTORY_STEP);
 
-	if (v < RSSI_HISTORY_RAW_MIN)
-	{
-		v = RSSI_HISTORY_RAW_MIN;
-	}
-	else if (v > RSSI_HISTORY_RAW_MAX)
-	{
-		v = RSSI_HISTORY_RAW_MAX;
-	}
-	return (uint8_t)v;
+	return (uint8_t)((v < 0) ? 0 : ((v > RSSI_HISTORY_LEVEL_MAX) ? RSSI_HISTORY_LEVEL_MAX : v));
 }
 
-static int decode(uint8_t v)
+static int decode(uint32_t v)
 {
-	return ((int)v - RSSI_HISTORY_OFFSET);
+	return (((int)v * RSSI_HISTORY_STEP) + RSSI_HISTORY_MIN_DBM + (RSSI_HISTORY_STEP / 2));
 }
 
-static void pushColumn(rssiHistoryScale_t *s, uint8_t min, uint8_t max)
+static uint32_t getColumn(const rssiHistoryScale_t *s, uint32_t n)
 {
-	s->columns[s->head].min = min;
-	s->columns[s->head].max = max;
+	const uint8_t *p = &s->columns[(n * 3U) / 2U];
+
+	return ((n & 1U) ? ((uint32_t)(p[0] >> 4) | ((uint32_t)p[1] << 4)) : ((uint32_t)p[0] | ((uint32_t)(p[1] & 0x0F) << 8)));
+}
+
+static void pushColumn(rssiHistoryScale_t *s, uint32_t column)
+{
+	uint8_t *p = &s->columns[(s->head * 3U) / 2U];
+
+	if (s->head & 1U)
+	{
+		p[0] = (uint8_t)((p[0] & 0x0F) | (column << 4));
+		p[1] = (uint8_t)(column >> 4);
+	}
+	else
+	{
+		p[0] = (uint8_t)column;
+		p[1] = (uint8_t)((p[1] & 0xF0) | (column >> 8));
+	}
 	s->head = (uint16_t)((s->head + 1) % RSSI_HISTORY_COLUMNS);
 	if (s->count < RSSI_HISTORY_COLUMNS)
 	{
 		s->count++;
 	}
+}
+
+// The column being filled is complete
+static void closeColumn(rssiHistoryScale_t *s)
+{
+	pushColumn(s, (((uint32_t)s->accMax << 6) | s->accMin));
+	s->accSamples = 0;
 }
 
 void rssiHistoryClear(void)
@@ -102,8 +111,7 @@ void rssiHistoryAddSample(int dbm)
 		s->accSamples++;
 		if (s->accSamples >= SAMPLES_PER_COLUMN[i])
 		{
-			pushColumn(s, s->accMin, s->accMax);
-			s->accSamples = 0;
+			closeColumn(s);
 		}
 	}
 }
@@ -117,8 +125,7 @@ void rssiHistoryAddGap(void)
 		// Close the column being filled: it holds fewer samples, but they belong before the gap.
 		if (s->accSamples > 0)
 		{
-			pushColumn(s, s->accMin, s->accMax);
-			s->accSamples = 0;
+			closeColumn(s);
 		}
 
 		// Nothing recorded yet, or already a gap: one gap marker is enough.
@@ -126,11 +133,11 @@ void rssiHistoryAddGap(void)
 		{
 			continue;
 		}
-		if (s->columns[(s->head + RSSI_HISTORY_COLUMNS - 1) % RSSI_HISTORY_COLUMNS].min == RSSI_HISTORY_RAW_GAP)
+		if (getColumn(s, ((s->head + RSSI_HISTORY_COLUMNS - 1U) % RSSI_HISTORY_COLUMNS)) == COLUMN_GAP)
 		{
 			continue;
 		}
-		pushColumn(s, RSSI_HISTORY_RAW_GAP, RSSI_HISTORY_RAW_GAP);
+		pushColumn(s, COLUMN_GAP);
 	}
 }
 
@@ -160,7 +167,6 @@ rssiHistoryColumnType_t rssiHistoryGetColumn(uint8_t scale, uint16_t age, int *m
 	}
 
 	const rssiHistoryScale_t *s = &scales[scale];
-	uint8_t min, max;
 
 	if (s->accSamples > 0)
 	{
@@ -178,17 +184,15 @@ rssiHistoryColumnType_t rssiHistoryGetColumn(uint8_t scale, uint16_t age, int *m
 		return RSSI_HISTORY_COLUMN_EMPTY;
 	}
 
-	const rssiHistoryColumn_t *c = &s->columns[(s->head + (2 * RSSI_HISTORY_COLUMNS) - 1 - age) % RSSI_HISTORY_COLUMNS];
+	uint32_t c = getColumn(s, ((s->head + (2U * RSSI_HISTORY_COLUMNS) - 1U - age) % RSSI_HISTORY_COLUMNS));
 
-	min = c->min;
-	max = c->max;
-	if (min == RSSI_HISTORY_RAW_GAP)
+	if (c == COLUMN_GAP)
 	{
 		return RSSI_HISTORY_COLUMN_GAP;
 	}
 
-	*minDbm = decode(min);
-	*maxDbm = decode(max);
+	*minDbm = decode(c & 0x3F);
+	*maxDbm = decode(c >> 6);
 	return RSSI_HISTORY_COLUMN_DATA;
 }
 

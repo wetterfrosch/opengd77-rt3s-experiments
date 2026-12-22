@@ -30,6 +30,7 @@
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiLocalisation.h"
 #include "user_interface/uiUtilities.h"
+#include "user_interface/menuTiles.h"
 #include "interfaces/wdog.h"
 #include "utils.h"
 #include "functions/rxPowerSaving.h"
@@ -89,6 +90,64 @@ enum
 const uint8_t MENU_GENERAL_OPTIONS_GPS_ENTRY_NUMBER = GENERAL_OPTIONS_GPS;
 #endif
 
+#if defined(HAS_MENU_TILES)
+// Fork: the tiles of this page, see menuTiles.h
+static bool tileItemApplies(int item)
+{
+	return ((item != GENERAL_OPTIONS_APO_WITH_RF) || (nonVolatileSettings.apo != 0));
+}
+
+static themeItem_t tileColour(int item, bool onTile)
+{
+	switch (item)
+	{
+		case GENERAL_CHANNELS_ARE_READ_ONLY: // on: channels can not be saved
+			return (settingsIsOptionBitSet(BIT_CHANNELS_ARE_READ_ONLY) ? TILE_WARNING : TILE_NEUTRAL);
+		case GENERAL_OPTIONS_GPS:
+			return ((SETTINGS_GPS_MODE_GET(nonVolatileSettings) >= GPS_MODE_ON) ? TILE_GOOD : TILE_NEUTRAL);
+		default:
+			return TILE_NEUTRAL;
+	}
+}
+
+static const menuTileRowName_t rowNames[] MENU_TILE_CONST =
+{
+	{ GENERAL_OPTIONS_MENU_KEYPAD_TIMER_LONG, "Long" },
+	{ GENERAL_OPTIONS_MENU_KEYPAD_TIMER_REPEAT, "Repeat" },
+	{ GENERAL_OPTIONS_APO, "Time" },
+	{ GENERAL_OPTIONS_APO_WITH_RF, "WithRF" },
+	{ 0, "" }
+};
+
+static const menuTile_t pageTilesTable[] MENU_TILE_CONST =
+{
+	{ "Keys",   { GENERAL_OPTIONS_MENU_KEYPAD_TIMER_LONG, GENERAL_OPTIONS_MENU_KEYPAD_TIMER_REPEAT, MENU_TILE_END } },
+	{ "Lock",   { GENERAL_OPTIONS_MENU_KEYPAD_AUTOLOCK, MENU_TILE_END } },
+	{ "VolLck", { GENERAL_OPTIONS_VOLUME_LOCK, MENU_TILE_END } },
+	{ "ChLock", { GENERAL_CHANNELS_ARE_READ_ONLY, MENU_TILE_END } },
+	{ "Hotsp.", { GENERAL_OPTIONS_MENU_HOTSPOT_TYPE, MENU_TILE_END } },
+	{ "Eco",    { GENERAL_OPTIONS_MENU_ECO_LEVEL, MENU_TILE_END } },
+	{ "SafeOn", { GENERAL_OPTIONS_SAFE_POWER_ON, MENU_TILE_END } },
+	{ "AutOff", { GENERAL_OPTIONS_APO, GENERAL_OPTIONS_APO_WITH_RF, MENU_TILE_END } },
+	{ "Sat",    { GENERAL_OPTIONS_MENU_SATELLITE_MANUAL_AUTO, MENU_TILE_END } },
+	{ "GPS",    { GENERAL_OPTIONS_GPS, MENU_TILE_END } },
+	{ "Temp",   { GENERAL_OPTIONS_MENU_TEMPERATURE_CALIBRATON, MENU_TILE_END } },
+	{ "Batt",   { GENERAL_OPTIONS_MENU_BATTERY_CALIBRATON, MENU_TILE_END } },
+};
+_Static_assert(NUM_GENERAL_OPTIONS_MENU_ITEMS == 14, "a new entry needs a place in pageTilesTable");
+
+static const menuTiles_t pageTiles MENU_TILE_CONST =
+{
+	.tiles = pageTilesTable,
+	.numTiles = (sizeof(pageTilesTable) / sizeof(pageTilesTable[0])),
+	.rowNames = rowNames,
+	.colour = tileColour,
+	.toggles = (MENU_TILE_BIT(GENERAL_OPTIONS_VOLUME_LOCK) | MENU_TILE_BIT(GENERAL_CHANNELS_ARE_READ_ONLY) | MENU_TILE_BIT(GENERAL_OPTIONS_SAFE_POWER_ON) |
+			MENU_TILE_BIT(GENERAL_OPTIONS_APO_WITH_RF) | MENU_TILE_BIT(GENERAL_OPTIONS_MENU_SATELLITE_MANUAL_AUTO)),
+	.applies = tileItemApplies
+};
+#endif
+
 menuStatus_t menuGeneralOptions(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -112,6 +171,7 @@ menuStatus_t menuGeneralOptions(uiEvent_t *ev, bool isFirstRun)
 
 		menuSystemRegisterExitCallback(exitCallback, NULL);
 
+		MENU_PAGE_OPEN(&pageTiles);
 		updateScreen(true);
 		return (MENU_STATUS_LIST_TYPE | MENU_STATUS_SUCCESS);
 	}
@@ -121,7 +181,7 @@ menuStatus_t menuGeneralOptions(uiEvent_t *ev, bool isFirstRun)
 
 		if (ev->hasEvent || (menuDataGlobal.menuOptionsTimeout > 0))
 		{
-			handleEvent(ev);
+			MENU_PAGE_EVENT(ev, handleEvent);
 		}
 	}
 	return menuOptionsExitCode;
@@ -139,13 +199,13 @@ static void updateScreen(bool isFirstRun)
 	const char *rightSideUnitsStr;
 
 	displayClearBuf();
-	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, currentLanguage->general_options);
+	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, MENU_PAGE_TITLE(currentLanguage->general_options));
 
-	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_END_ITERATION_VALUE; i++)
+	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_PAGE_LAST_ITERATION; i++)
 	{
 		if ((settingOption == false) || (i == 0))
 		{
-			mNum = menuGetMenuOffset(NUM_GENERAL_OPTIONS_MENU_ITEMS, i);
+			mNum = MENU_PAGE_ITEM(NUM_GENERAL_OPTIONS_MENU_ITEMS, i);
 			if (mNum == MENU_OFFSET_BEFORE_FIRST_ENTRY)
 			{
 				continue;
@@ -338,7 +398,7 @@ static void updateScreen(bool isFirstRun)
 
 			snprintf(buf, SCREEN_LINE_BUFFER_SIZE, "%s:%s", leftSide, (rightSideVar[0] ? rightSideVar : (rightSideConst ? rightSideConst : "")));
 
-			if (i == 0)
+			if (mNum == menuDataGlobal.currentItemIndex)
 			{
 				bool wasPlaying = voicePromptsIsPlaying();
 
@@ -418,6 +478,7 @@ static void updateScreen(bool isFirstRun)
 		}
 	}
 
+	MENU_PAGE_FINISH();
 	displayRender();
 }
 
@@ -548,7 +609,7 @@ static void handleEvent(uiEvent_t *ev)
 						if (settingsIsOptionBitSet(BIT_TRACKBALL_FAST_MOTION) == false)
 						{
 							settingsSetOptionBit(BIT_TRACKBALL_FAST_MOTION, true);
-							trackballSetMotion(true);
+							MENU_PAGE_EFFECT(trackballSetMotion(true));
 						}
 					}
 					break;
@@ -628,7 +689,7 @@ static void handleEvent(uiEvent_t *ev)
 
 						if (currentGPSMode == GPS_MODE_OFF)
 						{
-							gpsOn();
+							MENU_PAGE_EFFECT(gpsOn());
 						}
 
 						currentGPSMode++;
@@ -687,7 +748,7 @@ static void handleEvent(uiEvent_t *ev)
 						if (settingsIsOptionBitSet(BIT_TRACKBALL_FAST_MOTION))
 						{
 							settingsSetOptionBit(BIT_TRACKBALL_FAST_MOTION, false);
-							trackballSetMotion(false);
+							MENU_PAGE_EFFECT(trackballSetMotion(false));
 						}
 						else
 						{
@@ -775,7 +836,7 @@ static void handleEvent(uiEvent_t *ev)
 
 						if (currentGPSMode == GPS_MODE_OFF)
 						{
-							gpsOff();
+							MENU_PAGE_EFFECT(gpsOff());
 						}
 					}
 					break;

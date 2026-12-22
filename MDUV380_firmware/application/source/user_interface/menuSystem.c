@@ -25,8 +25,11 @@
  * USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
  */
+#include <ctype.h>
+#include <strings.h>
 #include "user_interface/uiGlobals.h"
 #include "user_interface/menuSystem.h"
+#include "user_interface/menuTiles.h"
 #include "user_interface/uiEmcom.h"
 #include "user_interface/uiLocalisation.h"
 #include "user_interface/uiUtilities.h"
@@ -263,6 +266,10 @@ static void menuSystemPushMenuFirstRun(void)
 	menuFunctions[menuDataGlobal.controlData.stack[menuDataGlobal.controlData.stackPosition]].exitCallback = NULL;
 	menuFunctions[menuDataGlobal.controlData.stack[menuDataGlobal.controlData.stackPosition]].data = NULL;
 	displayLightTrigger(false);
+
+#if defined(HAS_MENU_TILES)
+	menuTilesClose();
+#endif
 
 	// This only happens when on Cal Data or Flash init errors.
 	if (menuDataGlobal.controlData.stack[menuDataGlobal.controlData.stackPosition] == MENU_EMPTY)
@@ -603,11 +610,95 @@ static void menuSystemPostProcessEvent(uiEvent_t *ev)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Fork: digits in lists with up to 10 entries. The rows show their number, the key opens the
+// entry like UP / DOWN and GREEN would. It works while the numbers are on the screen only.
+// ---------------------------------------------------------------------------
+#define LIST_DIGITS_MAX   10 // 1 .. 9, 0. The main menu: also * and #, they are the keys of these entries
+
+typedef enum
+{
+	LIST_DIGITS_NONE = 0, // digits have another use here, or the list is always longer
+	LIST_DIGITS_OPEN,     // select the entry and open it
+	LIST_DIGITS_SELECT    // only select it: GREEN would save, transmit or change something
+} listDigits_t;
+
+static int8_t listDigitsMenu = MENU_EMPTY; // the menu whose numbers are on the screen
+
+static listDigits_t listDigitsMode(int menuNum)
+{
+	switch (menuNum)
+	{
+		case MENU_MAIN_MENU:
+		case MENU_CONTACTS_MENU:
+		case MENU_OPTIONS:
+		case MENU_ZONE_LIST:
+		case MENU_CONTACT_LIST:
+		case MENU_DTMF_CONTACT_LIST:
+#if defined(HAS_SSTV_MENU)
+		case MENU_GROUP_SIGNAL:
+		case MENU_GROUP_DATA:
+		case MENU_GROUP_LOCATION:
+		case MENU_GROUP_EMERGENCY:
+		case MENU_GROUP_INFO:
+#endif
+			return LIST_DIGITS_OPEN;
+
+		case MENU_CONTACT_QUICKLIST:
+			// FM: GREEN transmits the DTMF code
+			return ((trxGetMode() == RADIO_MODE_ANALOG) ? LIST_DIGITS_SELECT : LIST_DIGITS_OPEN);
+
+#if defined(HAS_SSTV_MENU)
+		case MENU_WAYPOINTS:
+		case MENU_SKED:
+			return LIST_DIGITS_SELECT;
+#endif
+
+		default:
+			return LIST_DIGITS_NONE;
+	}
+}
+
+void menuListEnableDigits(void)
+{
+	listDigitsMenu = (int8_t)menuSystemGetCurrentMenuNumber();
+}
+
+static void menuListHandleDigits(uiEvent_t *ev)
+{
+	int menuNum = menuSystemGetCurrentMenuNumber();
+	int idx = ((ev->keys.key == KEY_0) ? 9 : (ev->keys.key - KEY_1));
+
+	if (((ev->events & KEY_EVENT) == 0) || (KEYCHECK_SHORTUP_NUMBER(ev->keys) == false) || (listDigitsMenu != menuNum) ||
+			BUTTONCHECK_DOWN(ev, BUTTON_SK1) || BUTTONCHECK_DOWN(ev, BUTTON_SK2) ||
+			(menuDataGlobal.menuOptionsSetQuickkey != 0) || (menuDataGlobal.menuOptionsTimeout > 0) || // a quickkey is being set or shown
+			(idx < 0) || (idx >= menuDataGlobal.numItems))
+	{
+		return;
+	}
+
+	menuDataGlobal.currentItemIndex = idx;
+	if (listDigitsMode(menuNum) == LIST_DIGITS_OPEN)
+	{
+		ev->keys.key = KEY_GREEN;
+	}
+	else
+	{
+		ev->events |= FUNCTION_EVENT; // the screens look at this before the keys (the key still gives the beep)
+		ev->function = FUNC_REDRAW;
+		menuDataGlobal.newOptionSelected = true; // say the entry, as UP / DOWN do
+	}
+}
+
 void menuSystemCallCurrentMenuTick(uiEvent_t *ev)
 {
 	menuStatus_t status;
 
+#if defined(HAS_MENU_TILES)
+	menuTilesTick(ev);
+#endif
 	menuSystemPreProcessEvent(ev);
+	menuListHandleDigits(ev);
 
 	if (menuDataGlobal.controlData.stack[menuDataGlobal.controlData.stackPosition] == MENU_EMPTY)
 	{
@@ -701,13 +792,17 @@ const menuItemNewData_t mainMenuItems[] =
 	{   6, MENU_CONTACTS_MENU   },
 	{  12, MENU_CHANNEL_DETAILS },
 #if defined(HAS_SSTV_MENU)
-	// Fork: 9 entries, one per key 1..9; everything else is in the groups
+	// Fork: one per key (menuTiles.h); everything else is in the groups
 	{ MENU_STRING_GROUP_SIGNAL,    MENU_GROUP_SIGNAL    },
 	{   9, MENU_OPTIONS         },
 	{ MENU_STRING_GROUP_DATA,      MENU_GROUP_DATA      },
 	{ MENU_STRING_GROUP_LOCATION,  MENU_GROUP_LOCATION  },
 	{ MENU_STRING_GROUP_EMERGENCY, MENU_GROUP_EMERGENCY },
 	{ MENU_STRING_GROUP_INFO,      MENU_GROUP_INFO      },
+	// the right column of the keypad: 0, *, #
+	{   4, MENU_RSSI_SCREEN     },
+	{ MENU_STRING_KEYPAD_LOCK,     -1                   },
+	{ MENU_STRING_PTT_LOCK,        -1                   },
 #else
 	{   4, MENU_RSSI_SCREEN     },
 	{   9, MENU_OPTIONS         },
@@ -767,6 +862,9 @@ static const menuItemNewData_t groupLocationItems[] =
 #endif
 	{ 286, MENU_POSITION        },// stringOffset 286 = .position field (fork)
 	{ 173, MENU_SATELLITE       },
+#if defined(HAS_GPS)
+	{ MENU_STRING_WAYPOINTS, MENU_WAYPOINTS },
+#endif
 };
 
 const menuItemsList_t menuDataGroupLocation =
@@ -779,6 +877,7 @@ static const menuItemNewData_t groupEmergencyItems[] =
 {
 	{ 285, MENU_PACE            },// stringOffset 285 = .pace field (fork)
 	{ MENU_STRING_NET_CONTROL, MENU_NET_CONTROL },
+	{ MENU_STRING_SKED,        MENU_SKED        },
 };
 
 const menuItemsList_t menuDataGroupEmergency =
@@ -856,6 +955,14 @@ const char *menuItemName(const menuItemNewData_t *item)
 			return "DMR SMS";
 		case MENU_STRING_SSTV_PICTURES:
 			return "SSTV pictures";
+		case MENU_STRING_WAYPOINTS:
+			return "Waypoints";
+		case MENU_STRING_SKED:
+			return "Sked";
+		case MENU_STRING_KEYPAD_LOCK:
+			return "Keypad lock";
+		case MENU_STRING_PTT_LOCK:
+			return "PTT lock on/off";
 		case MENU_STRING_GROUP_SIGNAL:
 			return "Signal";
 		case MENU_STRING_GROUP_DATA:
@@ -897,18 +1004,53 @@ void menuItemNamePrompt(const menuItemNewData_t *item)
 	}
 }
 
+#if defined(HAS_MENU_TILES)
+// Capitals, without the words of the path at the end: Options > "General options"
+static void titleText(char *buf, size_t size, const char *title, const char *path)
+{
+	size_t n = 0;
+
+	for (; title[n] && (n < (size - 1)); n++)
+	{
+		buf[n] = (char)toupper((unsigned char)title[n]);
+	}
+	buf[n] = 0;
+
+	size_t len = ((path != NULL) ? strlen(path) : 0);
+
+	if ((len > 0) && (n > (len + 1)) && (buf[n - len - 1] == ' ') && (strcasecmp(&buf[n - len], path) == 0))
+	{
+		buf[n - len - 1] = 0;
+	}
+}
+#endif
+
 void menuDisplayTitle(const char *title)
 {
+	menuDisplayTitleCounter(title, NULL);
+}
+
+// The title bar of all screens. counter: on the right, page or position ("2/4"); NULL: the position in the list
+void menuDisplayTitleCounter(const char *title, const char *counter)
+{
+#if defined(HAS_MENU_TILES)
+	if (menuTilesCounting())
+	{
+		return;
+	}
+#endif
 	themeItem_t fgItem, bgItem;
 
 	displayThemeGetForegroundAndBackgroundItems(&fgItem, &bgItem);
+	listDigitsMenu = MENU_EMPTY; // a new screen: the rows with a number set it again
 
 #if defined(HAS_EMCOM_UI)
 	// Fork: EMCOM style title bar: left aligned capitals, list position on the right
 	if (emcomStyleEnabled())
 	{
 		char buf[SCREEN_LINE_BUFFER_SIZE + 1];
-		size_t n = 0;
+		char pathBuf[SCREEN_LINE_BUFFER_SIZE + 1];
+		char pos[12];
 
 		displayThemeApply(THEME_ITEM_BG_MENU_NAME, THEME_ITEM_COLOUR_NONE);
 		displayFillRect(0, 0, DISPLAY_SIZE_X, MENU_HEADER_HEIGHT, false);
@@ -917,31 +1059,59 @@ void menuDisplayTitle(const char *title)
 		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
 		displayDrawFastHLine(0, (MENU_HEADER_HEIGHT - 1), DISPLAY_SIZE_X, true);
 
-		for (; title[n] && (n < SCREEN_LINE_BUFFER_SIZE); n++)
+		// where this screen is in the menu: "OPTIONS >", or the page of a tile
+		const char *path = NULL;
+		const char *page = menuTilesPath();
+		int depth = menuDataGlobal.controlData.stackPosition;
+
+		if ((depth > 1) && (menuDataGlobal.controlData.stack[depth - 1] != MENU_MAIN_MENU))
 		{
-			char c = title[n];
-			buf[n] = (((c >= 'a') && (c <= 'z')) ? (char)(c - ('a' - 'A')) : c);
+			path = menuTitleOf(menuDataGlobal.controlData.stack[depth - 1]);
 		}
-		buf[n] = 0;
-
-		int16_t posW = 0;
-		if (menuDataGlobal.numItems > 1)
+		if (page != NULL)
 		{
-			char pos[12];
+			titleText(pathBuf, sizeof(pathBuf), page, path);
+			path = pathBuf;
+		}
+		titleText(buf, sizeof(buf), title, path);
 
+		if ((menuTilesOwnTitle() == false) && (counter == NULL) && (menuDataGlobal.numItems > 1))
+		{
 			snprintf(pos, sizeof(pos), "%d/%d", (int)(menuDataGlobal.currentItemIndex + 1), (int)menuDataGlobal.numItems);
-			posW = (int16_t)(strlen(pos) * 6);
-			displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-			displayPrintCore((DISPLAY_SIZE_X - 3 - posW), 4, pos, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+			counter = pos;
 		}
+		int16_t x = 7;
+		int16_t right = (DISPLAY_SIZE_X - 3);
 
-		size_t maxChars = (size_t)((DISPLAY_SIZE_X - 8 - (posW ? (posW + 6) : 0)) / 8);
-		if (strlen(buf) > maxChars)
+		if (counter != NULL)
 		{
-			buf[maxChars] = 0;
+			right = (int16_t)(right - (strlen(counter) * 6));
+			displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
+			displayPrintCore(right, 4, counter, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+			right -= 3;
 		}
+		if (path != NULL)
+		{
+			int len = (int)strlen(path);
+			int room = ((right - x - 11 - (int)(strlen(buf) * 8)) / 6);
+
+			if (room >= SAFE_MIN(len, 4))
+			{
+				displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
+				for (int i = 0; i < SAFE_MIN(len, room); i++)
+				{
+					char c[2] = { (char)(((i == (room - 1)) && (room < len)) ? '.' : toupper((unsigned char)path[i])), 0 }; // "LOCAT."
+
+					displayPrintCore(x, 4, c, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+					x += 6;
+				}
+				displayPrintCore((x + 2), 4, ">", FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+				x += 11;
+			}
+		}
+		buf[SAFE_MIN(sizeof(buf) - 1, (size_t)((right - x) / 8))] = 0;
 		displayThemeApply(THEME_ITEM_FG_MENU_NAME, THEME_ITEM_BG);
-		displayPrintCore(7, 3, buf, FONT_SIZE_2, TEXT_ALIGN_LEFT, false);
+		displayPrintCore(x, 3, buf, FONT_SIZE_2, TEXT_ALIGN_LEFT, false);
 
 		displayThemeApply(fgItem, bgItem);
 		return;
@@ -958,6 +1128,11 @@ void menuDisplayTitle(const char *title)
 
 	displayThemeApply(THEME_ITEM_FG_MENU_NAME, THEME_ITEM_BG);
 	displayPrintCore(0, 3, title, FONT_SIZE_2, TEXT_ALIGN_CENTER, false);
+	if (counter != NULL)
+	{
+		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
+		displayPrintCore((DISPLAY_SIZE_X - 3 - ((int16_t)strlen(counter) * 6)), 4, counter, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+	}
 
 	displayThemeApply(fgItem, bgItem);
 }
@@ -968,6 +1143,14 @@ void menuDisplayTitle(const char *title)
 void menuDisplayEntry(int loopOffset, int focusedItem, const char *entryText, int32_t optStart, themeItem_t fgItem, themeItem_t fgOptItem, themeItem_t bgItem)
 {
 	bool focused = (focusedItem == menuDataGlobal.currentItemIndex);
+	int16_t textX = DISPLAY_X_POS_MENU_TEXT_OFFSET;
+
+#if defined(HAS_MENU_TILES)
+	if (menuTilesDrawEntry(loopOffset, focusedItem, entryText, optStart))
+	{
+		return;
+	}
+#endif
 
 	if (focused
 #if defined(HAS_EMCOM_UI)
@@ -995,6 +1178,20 @@ void menuDisplayEntry(int loopOffset, int focusedItem, const char *entryText, in
 	}
 #endif
 
+#if defined(HAS_COLOURS) // 160 pixels: there is room for the number
+	bool listDigits = (((menuDataGlobal.numItems <= LIST_DIGITS_MAX) || (menuSystemGetCurrentMenuNumber() == MENU_MAIN_MENU)) && (listDigitsMode(menuSystemGetCurrentMenuNumber()) != LIST_DIGITS_NONE));
+
+	if (listDigits)
+	{
+		char num[2] = { "1234567890*#"[focusedItem % 12], 0 };
+
+		displayThemeApply((focused ? fgItem : THEME_ITEM_FG_DECORATION), bgItem);
+		displayPrintCore(5, (DISPLAY_Y_POS_MENU_ENTRY_HIGHLIGHT + (loopOffset * MENU_ENTRY_HEIGHT) + 4), num, FONT_SIZE_1, TEXT_ALIGN_LEFT, focused);
+		textX = 14;
+		menuListEnableDigits();
+	}
+#endif
+
 	displayThemeApply(fgItem, bgItem);
 
 #if defined(HAS_EMCOM_UI)
@@ -1014,10 +1211,10 @@ void menuDisplayEntry(int loopOffset, int focusedItem, const char *entryText, in
 		int16_t valueW = (int16_t)(strlen(value) * 8);
 		int16_t labelW = (int16_t)(strlen(label) * 8);
 
-		if ((DISPLAY_X_POS_MENU_TEXT_OFFSET + labelW + 8 + valueW) <= (DISPLAY_SIZE_X - 4))
+		if ((textX + labelW + 8 + valueW) <= (DISPLAY_SIZE_X - 4))
 		{
 			displayThemeApply(fgItem, bgItem);
-			displayPrintCore(DISPLAY_X_POS_MENU_TEXT_OFFSET, y, label, FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
+			displayPrintCore(textX, y, label, FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
 			displayThemeApply((focused ? fgItem : fgOptItem), bgItem);
 			displayPrintCore((DISPLAY_SIZE_X - 4 - valueW), y, value, FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
 			displayThemeResetToDefault();
@@ -1037,17 +1234,17 @@ void menuDisplayEntry(int loopOffset, int focusedItem, const char *entryText, in
 			displayThemeApply(fgOptItem, bgItem);
 		}
 
-		displayPrintCore(DISPLAY_X_POS_MENU_TEXT_OFFSET, DISPLAY_Y_POS_MENU_ENTRY_HIGHLIGHT + (loopOffset * MENU_ENTRY_HEIGHT), buffer, FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
+		displayPrintCore(textX, DISPLAY_Y_POS_MENU_ENTRY_HIGHLIGHT + (loopOffset * MENU_ENTRY_HEIGHT), buffer, FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
 
 		if (optStart > 0)
 		{
 			displayThemeApply(fgOptItem, bgItem);
-			displayPrintCore(DISPLAY_X_POS_MENU_TEXT_OFFSET + (optStart * 8), DISPLAY_Y_POS_MENU_ENTRY_HIGHLIGHT + (loopOffset * MENU_ENTRY_HEIGHT), (entryText + optStart), FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
+			displayPrintCore(textX + (optStart * 8), DISPLAY_Y_POS_MENU_ENTRY_HIGHLIGHT + (loopOffset * MENU_ENTRY_HEIGHT), (entryText + optStart), FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
 		}
 	}
 	else
 	{
-		displayPrintCore(DISPLAY_X_POS_MENU_TEXT_OFFSET, DISPLAY_Y_POS_MENU_ENTRY_HIGHLIGHT + (loopOffset * MENU_ENTRY_HEIGHT), entryText, FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
+		displayPrintCore(textX, DISPLAY_Y_POS_MENU_ENTRY_HIGHLIGHT + (loopOffset * MENU_ENTRY_HEIGHT), entryText, FONT_SIZE_3, TEXT_ALIGN_LEFT, focused);
 	}
 
 	displayThemeResetToDefault();

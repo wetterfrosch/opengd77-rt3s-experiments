@@ -29,6 +29,7 @@
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiLocalisation.h"
 #include "user_interface/uiUtilities.h"
+#include "user_interface/menuTiles.h"
 
 #define CHAR_CONSTANTS_ONLY // Needed to get FONT_CHAR_* glyph offsets
 #if defined(PLATFORM_MD9600)
@@ -202,6 +203,39 @@ static void clearNonLatinChar(uint8_t *str)
 #endif
 }
 
+#if defined(HAS_MENU_TILES)
+// Fork: the tiles of this page, see menuTiles.h
+static bool tileValue(int tile, char *buf, size_t size)
+{
+	snprintf(buf, size, "%s", (char *)languages[tile].LANGUAGE_NAME);
+	return true;
+}
+
+static const menuTile_t pageTilesTable[] MENU_TILE_CONST =
+{
+	{ "Fixed",  { 0, MENU_TILE_END } },
+	{ "Loaded", { 1, MENU_TILE_END } },
+};
+
+static const menuTiles_t pageTiles MENU_TILE_CONST =
+{
+	.tiles = pageTilesTable,
+	.numTiles = (sizeof(pageTilesTable) / sizeof(pageTilesTable[0])),
+	.picks = (MENU_TILE_BIT(0) |
+			MENU_TILE_BIT(1)),
+	.value = tileValue
+};
+
+// no language loaded by the CPS
+static const menuTiles_t pageTilesOne MENU_TILE_CONST =
+{
+	.tiles = pageTilesTable,
+	.numTiles = 1,
+	.picks = (MENU_TILE_BIT(0)),
+	.value = tileValue
+};
+#endif
+
 menuStatus_t menuLanguage(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -214,6 +248,7 @@ menuStatus_t menuLanguage(uiEvent_t *ev, bool isFirstRun)
 		voicePromptsAppendLanguageString(currentLanguage->menu);
 		voicePromptsAppendPrompt(PROMPT_SILENCE);
 
+		MENU_PAGE_OPEN((languagesGetCount() > 1) ? &pageTiles : &pageTilesOne);
 		updateScreen(true);
 		return (MENU_STATUS_LIST_TYPE | MENU_STATUS_SUCCESS);
 	}
@@ -223,7 +258,7 @@ menuStatus_t menuLanguage(uiEvent_t *ev, bool isFirstRun)
 
 		if (ev->hasEvent)
 		{
-			handleEvent(ev);
+			MENU_PAGE_EVENT(ev, handleEvent);
 		}
 	}
 	return menuLanguageExitCode;
@@ -234,11 +269,11 @@ static void updateScreen(bool isFirstRun)
 	int mNum = 0;
 
 	displayClearBuf();
-	menuDisplayTitle(currentLanguage->language);
+	menuDisplayTitle(MENU_PAGE_TITLE(currentLanguage->language));
 
-	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_END_ITERATION_VALUE; i++)
+	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_PAGE_LAST_ITERATION; i++)
 	{
-		mNum = menuGetMenuOffset(languagesGetCount(), i);
+		mNum = MENU_PAGE_ITEM(languagesGetCount(), i);
 		if (mNum == MENU_OFFSET_BEFORE_FIRST_ENTRY)
 		{
 			continue;
@@ -252,7 +287,7 @@ static void updateScreen(bool isFirstRun)
 		{
 			menuDisplayEntry(i, mNum, (char *)languages[mNum].LANGUAGE_NAME, -1, THEME_ITEM_FG_MENU_ITEM, THEME_ITEM_FG_OPTIONS_VALUE, THEME_ITEM_BG);
 
-			if (i == 0)
+			if (mNum == menuDataGlobal.currentItemIndex)
 			{
 				if (nonVolatileSettings.audioPromptMode >= AUDIO_PROMPT_MODE_VOICE_THRESHOLD)
 				{
@@ -274,6 +309,7 @@ static void updateScreen(bool isFirstRun)
 		}
 	}
 
+	MENU_PAGE_FINISH();
 	displayRender();
 }
 

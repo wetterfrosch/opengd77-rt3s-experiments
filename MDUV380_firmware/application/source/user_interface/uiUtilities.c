@@ -3579,6 +3579,19 @@ static bool setQuickkeyFunctionID(char key, uint16_t functionId, bool silent)
 	return false;
 }
 
+static void saveQuickkeyValue(char key, uint16_t functionID)
+{
+	if (setQuickkeyFunctionID(key, functionID, false))
+	{
+		menuDataGlobal.menuOptionsTimeout = -1;// Flag to indicate that a QuickKey has just been set.
+	}
+}
+
+void saveQuickkeyAction(char key, uint8_t action)
+{
+	saveQuickkeyValue(key, QUICKKEY_ACTIONVALUE(action));
+}
+
 void saveQuickkeyMenuIndex(char key, uint8_t menuId, uint8_t entryId, uint8_t function)
 {
 	uint16_t functionID;
@@ -3599,10 +3612,7 @@ void saveQuickkeyMenuIndex(char key, uint8_t menuId, uint8_t entryId, uint8_t fu
 		functionID = QUICKKEY_MENUVALUE(menuId, entryId, function);
 	}
 
-	if (setQuickkeyFunctionID(key, functionID, false))
-	{
-		menuDataGlobal.menuOptionsTimeout = -1;// Flag to indicate that a QuickKey has just been set.
-	}
+	saveQuickkeyValue(key, functionID);
 }
 
 void saveQuickkeyMenuLongValue(char key, uint8_t menuId, uint16_t entryId)

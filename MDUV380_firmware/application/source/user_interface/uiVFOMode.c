@@ -35,6 +35,7 @@
 #include "functions/blackout.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
+#include "user_interface/menuTiles.h"
 #include "user_interface/uiEmcom.h"
 #include "user_interface/uiLocalisation.h"
 #include "utils.h"
@@ -3193,6 +3194,79 @@ static void stepFrequency(int increment)
 }
 
 // ---------------------------------------- Quick Menu functions -------------------------------------------------------------------
+#if defined(HAS_MENU_TILES)
+// Fork: the tiles of this page, see menuTiles.h
+static const char *tileGreenKey(int item)
+{
+	switch (item)
+	{
+		case VFO_SCREEN_QUICK_MENU_TX_SWAP_RX:
+		case VFO_SCREEN_QUICK_MENU_BOTH_TO_RX:
+		case VFO_SCREEN_QUICK_MENU_BOTH_TO_TX:
+			return "DO IT";
+		case VFO_SCREEN_QUICK_MENU_VFO_TO_NEW:
+		case VFO_SCREEN_QUICK_MENU_DUAL_SCAN:
+		case VFO_SCREEN_QUICK_MENU_TONE_SCAN:
+			return "START";
+		default:
+			return NULL;
+	}
+}
+
+static themeItem_t tileColour(int item, bool onTile)
+{
+	switch (item)
+	{
+		case VFO_SCREEN_QUICK_MENU_AUDIO_MUTE:
+			return (uiDataGlobal.QuickMenu.tmpAudioMute ? TILE_WARNING : TILE_GOOD);
+		default:
+			return TILE_NEUTRAL;
+	}
+}
+
+static const menuTileRowName_t rowNames[] MENU_TILE_CONST =
+{
+	{ VFO_SCREEN_QUICK_MENU_DMR_CC_SCAN, "CCscan" },
+	{ VFO_SCREEN_QUICK_MENU_FILTER_DMR_TS, "TSflt" },
+	{ 0, "" }
+};
+
+static const menuTileState_t pageState[] MENU_TILE_CONST =
+{
+	{ &uiDataGlobal.QuickMenu, sizeof(uiDataGlobal.QuickMenu) },
+	{ NULL, 0 }
+};
+
+static const menuTile_t pageTilesTable[] MENU_TILE_CONST =
+{
+	{ "VFO",    { VFO_SCREEN_QUICK_MENU_VFO_A_B, MENU_TILE_END } },
+	{ "Swap",   { VFO_SCREEN_QUICK_MENU_TX_SWAP_RX, MENU_TILE_END } },
+	{ "Rx>Tx",  { VFO_SCREEN_QUICK_MENU_BOTH_TO_RX, MENU_TILE_END } },
+	{ "Tx>Rx",  { VFO_SCREEN_QUICK_MENU_BOTH_TO_TX, MENU_TILE_END } },
+	{ "NewCh",  { VFO_SCREEN_QUICK_MENU_VFO_TO_NEW, MENU_TILE_END } },
+	{ "Dual",   { VFO_SCREEN_QUICK_MENU_DUAL_SCAN, MENU_TILE_END } },
+	{ "ToneSc", { VFO_SCREEN_QUICK_MENU_TONE_SCAN, MENU_TILE_END } },
+	{ "FMflt",  { VFO_SCREEN_QUICK_MENU_FILTER_FM, MENU_TILE_END } },
+	{ "DMRflt", { VFO_SCREEN_QUICK_MENU_FILTER_DMR, MENU_TILE_END } },
+	{ "Bind",   { VFO_SCREEN_QUICK_MENU_FREQ_BIND_MODE, MENU_TILE_END } },
+	{ "CC/TS",  { VFO_SCREEN_QUICK_MENU_DMR_CC_SCAN, VFO_SCREEN_QUICK_MENU_FILTER_DMR_TS, MENU_TILE_END } },
+	{ "Mute",   { VFO_SCREEN_QUICK_MENU_AUDIO_MUTE, MENU_TILE_END } },
+};
+_Static_assert(NUM_VFO_SCREEN_QUICK_MENU_ITEMS == 13, "a new entry needs a place in pageTilesTable");
+
+static const menuTiles_t pageTiles MENU_TILE_CONST =
+{
+	.tiles = pageTilesTable,
+	.state = pageState,
+	.numTiles = (sizeof(pageTilesTable) / sizeof(pageTilesTable[0])),
+	.rowNames = rowNames,
+	.colour = tileColour,
+	.toggles = (MENU_TILE_BIT(VFO_SCREEN_QUICK_MENU_VFO_A_B) | MENU_TILE_BIT(VFO_SCREEN_QUICK_MENU_DMR_CC_SCAN) | MENU_TILE_BIT(VFO_SCREEN_QUICK_MENU_FILTER_DMR_TS) |
+			MENU_TILE_BIT(VFO_SCREEN_QUICK_MENU_FREQ_BIND_MODE) | MENU_TILE_BIT(VFO_SCREEN_QUICK_MENU_AUDIO_MUTE)),
+	.greenKey = tileGreenKey
+};
+#endif
+
 menuStatus_t uiVFOModeQuickMenu(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -3225,6 +3299,7 @@ menuStatus_t uiVFOModeQuickMenu(uiEvent_t *ev, bool isFirstRun)
 		voicePromptsAppendPrompt(PROMPT_SILENCE);
 		voicePromptsAppendPrompt(PROMPT_SILENCE);
 
+		MENU_PAGE_OPEN(&pageTiles);
 		updateQuickMenuScreen(true);
 		return (MENU_STATUS_LIST_TYPE | MENU_STATUS_SUCCESS);
 	}
@@ -3234,7 +3309,7 @@ menuStatus_t uiVFOModeQuickMenu(uiEvent_t *ev, bool isFirstRun)
 
 		if (ev->hasEvent || (menuDataGlobal.menuOptionsTimeout > 0))
 		{
-			handleQuickMenuEvent(ev);
+			MENU_PAGE_EVENT(ev, handleQuickMenuEvent);
 		}
 	}
 	return menuQuickVFOExitStatus;
@@ -3349,13 +3424,13 @@ static void updateQuickMenuScreen(bool isFirstRun)
 	int prompt;// For voice prompts
 
 	displayClearBuf();
-	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, currentLanguage->quick_menu);
+	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, MENU_PAGE_TITLE(currentLanguage->quick_menu));
 
-	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_END_ITERATION_VALUE; i++)
+	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_PAGE_LAST_ITERATION; i++)
 	{
 		if ((settingOption == false) || (i == 0))
 		{
-			mNum = menuGetMenuOffset(NUM_VFO_SCREEN_QUICK_MENU_ITEMS, i);
+			mNum = MENU_PAGE_ITEM(NUM_VFO_SCREEN_QUICK_MENU_ITEMS, i);
 			if (mNum == MENU_OFFSET_BEFORE_FIRST_ENTRY)
 			{
 				continue;
@@ -3484,7 +3559,7 @@ static void updateQuickMenuScreen(bool isFirstRun)
 				snprintf(buf, SCREEN_LINE_BUFFER_SIZE, "%s", ((rightSideVar[0] != 0) ? rightSideVar : rightSideConst));
 			}
 
-			if (i == 0)
+			if (mNum == menuDataGlobal.currentItemIndex)
 			{
 				if (!isFirstRun && (menuDataGlobal.menuOptionsSetQuickkey == 0))
 				{
@@ -3548,6 +3623,7 @@ static void updateQuickMenuScreen(bool isFirstRun)
 			}
 		}
 	}
+	MENU_PAGE_FINISH();
 	displayRender();
 }
 

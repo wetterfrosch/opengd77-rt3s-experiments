@@ -107,27 +107,6 @@ static int16_t chip(int16_t x, int16_t y, int16_t h, const char *text, themeItem
 	return w;
 }
 
-static const char *rxStateText(const aprsRxStatus_t *rx, themeItem_t *colour)
-{
-	if (rx->state == APRS_RX_STATE_LISTENING)
-	{
-		*colour = THEME_ITEM_FG_RSSI_BAR;
-		return "RX";
-	}
-	if (trxGetMode() != RADIO_MODE_ANALOG)
-	{
-		*colour = THEME_ITEM_FG_RSSI_BAR_S9P;
-		return "FM ONLY";
-	}
-	if (rx->state == APRS_RX_STATE_NO_CLOCK)
-	{
-		*colour = THEME_ITEM_FG_TX_COUNTER;
-		return "NO CLK";
-	}
-	*colour = THEME_ITEM_FG_RSSI_BAR_S9P;
-	return "PAUSE";
-}
-
 // "145.800 ISS", "437.7963 ISS DOP": the frequency the screen listens on
 static void freqText(char *buf, size_t size)
 {
@@ -229,95 +208,12 @@ static const char *keyBarText(void)
 }
 
 #if defined(HAS_EMCOM_UI)
-static void drawIdleEmcom(const sstvRxStatus_t *st, const aprsRxStatus_t *rx);
+const char *rxStateText(const aprsRxStatus_t *rx, themeItem_t *colour); // menuDecoders.c
+static void drawIdle(const sstvRxStatus_t *st);
 static void drawPictureBarEmcom(const sstvRxStatus_t *st, const aprsRxStatus_t *rx);
 #endif
 
 // No picture yet: the full layout of the other screens (title, status strip, hint, key bar)
-static void drawIdle(const sstvRxStatus_t *st, const aprsRxStatus_t *rx)
-{
-	char line[SSTV_CHARS + 1];
-	themeItem_t colour;
-	const char *state = rxStateText(rx, &colour);
-	int16_t sy = MENU_HEADER_HEIGHT;
-
-#if defined(HAS_EMCOM_UI)
-	if (emcomStyleEnabled())
-	{
-		drawIdleEmcom(st, rx);
-		return;
-	}
-#endif
-
-	displayClearBuf();
-	menuDisplayTitle("SSTV");
-
-	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
-	displayFillRect(0, sy, DISPLAY_SIZE_X, 11, false);
-	int16_t x = (int16_t)(2 + chip(2, (sy + 1), 9, state, colour, THEME_ITEM_BG_HEADER_TEXT) + 4);
-
-	snprintf(line, sizeof(line), "%ddBm", trxGetRSSIdBm(RADIO_DEVICE_PRIMARY));
-	int16_t right = (int16_t)(DISPLAY_SIZE_X - 3 - (int16_t)(strlen(line) * 6));
-	displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG_HEADER_TEXT);
-	displayPrintCore(right, (sy + 2), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-
-	if (doppler)
-	{
-		// satellite direction first, the tone / VIS after it when there is room
-		azElText(line, sizeof(line));
-		displayThemeApply(THEME_ITEM_FG_RX_FREQ, THEME_ITEM_BG_HEADER_TEXT);
-		displayPrintCore(x, (sy + 2), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-		x = (int16_t)(x + (strlen(line) * 6) + 6);
-	}
-	if (st->lastVis)
-	{
-		snprintf(line, sizeof(line), "VIS %u ?", (unsigned)st->lastVis); // not a known mode
-	}
-	else if (st->freqHz)
-	{
-		snprintf(line, sizeof(line), "%u Hz", (unsigned)st->freqHz);
-	}
-	else
-	{
-		line[0] = 0;
-	}
-	if ((x + (int16_t)(strlen(line) * 6) + 4) <= right)
-	{
-		displayThemeApply(THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
-		displayPrintCore(x, (sy + 2), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-	}
-
-	if ((trxGetMode() != RADIO_MODE_ANALOG) && (entering == false))
-	{
-		displayThemeApply(THEME_ITEM_FG_RSSI_BAR_S9P, THEME_ITEM_BG);
-		displayPrintCentered(44, "FM only", FONT_SIZE_3);
-		displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
-		displayPrintCentered(66, "Switch to an FM channel", FONT_SIZE_1);
-		displayPrintCentered(76, "or UP/DN, 1-9: FM QRG", FONT_SIZE_1);
-	}
-	else
-	{
-		displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
-		displayPrintCentered(36, "Waiting for", FONT_SIZE_3);
-		displayPrintCentered(54, "SSTV picture", FONT_SIZE_3);
-		displayThemeApply(THEME_ITEM_FG_RX_FREQ, THEME_ITEM_BG);
-		freqText(line, sizeof(line));
-		displayPrintCentered(78, line, FONT_SIZE_1);
-		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-		displayPrintCentered(90, "ROBOT MARTIN SCOTTIE PD", FONT_SIZE_1);
-#if defined(HAS_SSTV_STORE)
-		snprintf(line, sizeof(line), "Saved %u/%u", (unsigned)sstvStoreCount(), (unsigned)SSTV_STORE_SLOTS);
-		displayPrintCentered(102, line, FONT_SIZE_1);
-#endif
-	}
-
-	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
-	displayFillRect(0, (DISPLAY_SIZE_Y - 11), DISPLAY_SIZE_X, 11, false);
-	displayThemeApply(THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
-	displayPrintCore(3, (DISPLAY_SIZE_Y - 9), keyBarText(), FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-	displayThemeResetToDefault();
-}
-
 // Picture shown: compact bar above it (state field, mode, line / done)
 static void drawPictureBar(const sstvRxStatus_t *st, const aprsRxStatus_t *rx)
 {
@@ -394,26 +290,19 @@ static void drawPictureBar(const sstvRxStatus_t *st, const aprsRxStatus_t *rx)
 #if defined(HAS_EMCOM_UI)
 // EMCOM style, no picture yet: title with the pictures saved, status strip (state, DOPPLER,
 // tone / VIS, level), the frequency big, the key bar
-static void drawIdleEmcom(const sstvRxStatus_t *st, const aprsRxStatus_t *rx)
+static void drawIdle(const sstvRxStatus_t *st)
 {
 	char line[SSTV_CHARS + 1];
-	themeItem_t colour;
-	const char *state = rxStateText(rx, &colour);
 	int16_t y = EMCOM_UI_BODY_Y;
 
 	displayClearBuf();
-#if defined(HAS_SSTV_STORE)
-	snprintf(line, sizeof(line), "%u/%u", (unsigned)sstvStoreCount(), (unsigned)SSTV_STORE_SLOTS);
-	emcomUiTitle("SSTV", line);
-#else
-	emcomUiTitle("SSTV", NULL);
-#endif
+	menuDisplayTitle("SSTV");
 
-	emcomUiStrip();
-	int16_t x = (int16_t)(2 + emcomUiChip(2, (EMCOM_UI_STRIP_Y + 2), state, colour, EMCOM_CHIP_SOLID, false) + 3);
+	int16_t x = rxStrip();
+	int16_t right = rxStripFrequency();
 	if (doppler)
 	{
-		azElText(line, sizeof(line)); // the satellite direction in place of "DOPPLER" (the frequency line says DOP)
+		azElText(line, sizeof(line)); // the satellite direction
 		x = (int16_t)(x + emcomUiChip(x, (EMCOM_UI_STRIP_Y + 2), line, THEME_ITEM_FG_RX_FREQ, EMCOM_CHIP_OUTLINE, false) + 3);
 	}
 	if (st->lastVis)
@@ -426,15 +315,12 @@ static void drawIdleEmcom(const sstvRxStatus_t *st, const aprsRxStatus_t *rx)
 	}
 	else
 	{
-		line[0] = 0;
+		snprintf(line, sizeof(line), "%ddBm", trxGetRSSIdBm(RADIO_DEVICE_PRIMARY));
 	}
-	char level[12];
-	snprintf(level, sizeof(level), "%ddBm", trxGetRSSIdBm(RADIO_DEVICE_PRIMARY));
-	if ((x + (int16_t)(strlen(line) * 6) + 4) <= (DISPLAY_SIZE_X - 3 - (int16_t)(strlen(level) * 6)))
+	if ((x + (int16_t)(strlen(line) * 6) + 4) <= right)
 	{
 		emcomUiText(x, (EMCOM_UI_STRIP_Y + 2), line, FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, false);
 	}
-	emcomUiText((DISPLAY_SIZE_X - 3), (EMCOM_UI_STRIP_Y + 2), level, FONT_SIZE_1, THEME_ITEM_FG_DECORATION, true);
 
 	if ((trxGetMode() != RADIO_MODE_ANALOG) && (entering == false))
 	{
@@ -450,18 +336,15 @@ static void drawIdleEmcom(const sstvRxStatus_t *st, const aprsRxStatus_t *rx)
 		displayPrintCentered((y + 6), "Waiting for", FONT_SIZE_3);
 		displayPrintCentered((y + 22), "SSTV picture", FONT_SIZE_3);
 		emcomUiDivider(y + 42);
-		freqText(line, sizeof(line));
-		displayThemeApply(THEME_ITEM_FG_RX_FREQ, THEME_ITEM_BG);
-		if ((strlen(line) * 8) <= (DISPLAY_SIZE_X - 4))
-		{
-			displayPrintCentered((y + 47), line, FONT_SIZE_3);
-		}
-		else
-		{
-			displayPrintCentered((y + 51), line, (emcomUiLarge() ? FONT_SIZE_1_BOLD : FONT_SIZE_1));
-		}
+		freqText(line, sizeof(line)); // with the name of the preset or satellite, or what is typed
+		displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
+		displayPrintCentered((y + 49), line, (entering ? FONT_SIZE_3 : FONT_SIZE_1_BOLD));
 		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-		displayPrintCentered((y + 68), "ROBOT MARTIN SCOTTIE PD", (emcomUiLarge() ? FONT_SIZE_1_BOLD : FONT_SIZE_1));
+		displayPrintCentered((y + 66), "ROBOT MARTIN SCOTTIE PD", FONT_SIZE_1);
+#if defined(HAS_SSTV_STORE)
+		snprintf(line, sizeof(line), "%u of %u pictures saved", (unsigned)sstvStoreCount(), (unsigned)SSTV_STORE_SLOTS);
+		displayPrintCentered((y + 77), line, FONT_SIZE_1);
+#endif
 		displayThemeResetToDefault();
 	}
 
@@ -973,7 +856,7 @@ static void updateScreen(void)
 	}
 	else
 	{
-		drawIdle(&st, &rx);
+		drawIdle(&st);
 	}
 	displayRender();
 

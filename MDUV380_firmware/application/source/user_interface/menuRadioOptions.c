@@ -29,6 +29,7 @@
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiLocalisation.h"
 #include "user_interface/uiUtilities.h"
+#include "user_interface/menuTiles.h"
 #include "interfaces/wdog.h"
 #include "utils.h"
 #include "functions/rxPowerSaving.h"
@@ -77,6 +78,98 @@ static bool isBandSquelchLocked(int item)
 #endif
 }
 
+#if defined(HAS_MENU_TILES)
+// Fork: the tiles of this page, see menuTiles.h
+static bool tileItemApplies(int item)
+{
+	return (isBandSquelchLocked(item) == false);
+}
+
+#if defined(PLATFORM_MDUV380) && !defined(PLATFORM_VARIANT_UV380_PLUS_10W)
+#define RADIO_TILE_10W    MENU_TILE_BIT(RADIO_OPTIONS_MENU_FORCE_10W)
+#else
+#define RADIO_TILE_10W    0
+#endif
+
+static themeItem_t tileColour(int item, bool onTile)
+{
+	switch (item)
+	{
+		case RADIO_OPTIONS_TX_INHIBIT: // no transmission
+			return (settingsIsOptionBitSet(BIT_TX_INHIBIT) ? TILE_WARNING : TILE_NEUTRAL);
+		case RADIO_OPTIONS_MENU_TX_FREQ_LIMITS: // on, CPS
+			return ((nonVolatileSettings.txFreqLimited != BAND_LIMITS_NONE) ? TILE_GOOD : TILE_NEUTRAL);
+		case RADIO_OPTIONS_MENU_PTT_TOGGLE: // keeps transmitting after PTT is released
+			return (settingsIsOptionBitSet(BIT_PTT_LATCH) ? TILE_WARNING : TILE_NEUTRAL);
+#if defined(PLATFORM_MDUV380) && !defined(PLATFORM_VARIANT_UV380_PLUS_10W)
+		case RADIO_OPTIONS_MENU_FORCE_10W: // power table of the 10 W radio
+			return (settingsIsOptionBitSet(BIT_FORCE_10W_RADIO) ? TILE_WARNING : TILE_GOOD);
+#endif
+		default:
+			return TILE_NEUTRAL;
+	}
+}
+
+static const menuTileRowName_t rowNames[] MENU_TILE_CONST =
+{
+	{ RADIO_OPTIONS_MENU_USER_POWER, "User" },
+#if defined(PLATFORM_MDUV380) && !defined(PLATFORM_VARIANT_UV380_PLUS_10W)
+	{ RADIO_OPTIONS_MENU_FORCE_10W, "Mode" },
+#endif
+	{ RADIO_OPTIONS_MENU_SCAN_MODE, "Mode" },
+	{ RADIO_OPTIONS_MENU_SCAN_DELAY, "Delay" },
+	{ RADIO_OPTIONS_MENU_SCAN_STEP_TIME, "Dwell" },
+	{ RADIO_OPTIONS_MENU_SCAN_ON_BOOT, "Boot" },
+	{ RADIO_OPTIONS_MENU_GLOBAL_SQUELCH, "Global" },
+	{ RADIO_OPTIONS_MENU_SQUELCH_DEFAULT_VHF, "VHF" },
+#if !defined(PLATFORM_MD380)
+	{ RADIO_OPTIONS_MENU_SQUELCH_DEFAULT_220MHz, "220" },
+#endif
+	{ RADIO_OPTIONS_MENU_SQUELCH_DEFAULT_UHF, "UHF" },
+	{ 0, "" }
+};
+
+static const menuTile_t pageTilesTable[] MENU_TILE_CONST =
+{
+	{ "TXlock", { RADIO_OPTIONS_TX_INHIBIT, MENU_TILE_END } },
+	{ "Limits", { RADIO_OPTIONS_MENU_TX_FREQ_LIMITS, MENU_TILE_END } },
+	{ "PTT",    { RADIO_OPTIONS_MENU_PTT_TOGGLE, MENU_TILE_END } },
+#if defined(PLATFORM_MDUV380) && !defined(PLATFORM_VARIANT_UV380_PLUS_10W)
+	{ "Power",  { RADIO_OPTIONS_MENU_USER_POWER, RADIO_OPTIONS_MENU_FORCE_10W, MENU_TILE_END } },
+#else
+	{ "Power",  { RADIO_OPTIONS_MENU_USER_POWER, MENU_TILE_END } },
+#endif
+	{ "Scan",   { RADIO_OPTIONS_MENU_SCAN_MODE, RADIO_OPTIONS_MENU_SCAN_DELAY, RADIO_OPTIONS_MENU_SCAN_STEP_TIME, RADIO_OPTIONS_MENU_SCAN_ON_BOOT, MENU_TILE_END } },
+#if !defined(PLATFORM_MD380)
+	{ "SQL",    { RADIO_OPTIONS_MENU_GLOBAL_SQUELCH, RADIO_OPTIONS_MENU_SQUELCH_DEFAULT_VHF, RADIO_OPTIONS_MENU_SQUELCH_DEFAULT_220MHz, RADIO_OPTIONS_MENU_SQUELCH_DEFAULT_UHF, MENU_TILE_END } },
+#else
+	{ "SQL",    { RADIO_OPTIONS_MENU_GLOBAL_SQUELCH, RADIO_OPTIONS_MENU_SQUELCH_DEFAULT_VHF, RADIO_OPTIONS_MENU_SQUELCH_DEFAULT_UHF, MENU_TILE_END } },
+#endif
+	{ "DMRflt", { RADIO_OPTIONS_MENU_DMR_MONITOR_CAPTURE_TIMEOUT, MENU_TILE_END } },
+	{ "DMRcrc", { RADIO_OPTIONS_MENU_DMR_CRC, MENU_TILE_END } },
+	{ "PrivC.", { RADIO_OPTIONS_MENU_PRIVATE_CALLS, MENU_TILE_END } },
+};
+_Static_assert(NUM_RADIO_OPTIONS_MENU_ITEMS == (14
+#if defined(PLATFORM_MDUV380) && !defined(PLATFORM_VARIANT_UV380_PLUS_10W)
+		+ 1
+#endif
+#if !defined(PLATFORM_MD380)
+		+ 1
+#endif
+		), "a new entry needs a place in pageTilesTable");
+
+static const menuTiles_t pageTiles MENU_TILE_CONST =
+{
+	.tiles = pageTilesTable,
+	.numTiles = (sizeof(pageTilesTable) / sizeof(pageTilesTable[0])),
+	.rowNames = rowNames,
+	.colour = tileColour,
+	.toggles = (MENU_TILE_BIT(RADIO_OPTIONS_TX_INHIBIT) | MENU_TILE_BIT(RADIO_OPTIONS_MENU_PTT_TOGGLE) | RADIO_TILE_10W |
+			MENU_TILE_BIT(RADIO_OPTIONS_MENU_SCAN_ON_BOOT) | MENU_TILE_BIT(RADIO_OPTIONS_MENU_GLOBAL_SQUELCH) | MENU_TILE_BIT(RADIO_OPTIONS_MENU_DMR_CRC)),
+	.applies = tileItemApplies
+};
+#endif
+
 menuStatus_t menuRadioOptions(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -100,6 +193,7 @@ menuStatus_t menuRadioOptions(uiEvent_t *ev, bool isFirstRun)
 
 		menuSystemRegisterExitCallback(exitCallback, NULL);
 
+		MENU_PAGE_OPEN(&pageTiles);
 		updateScreen(true);
 		return (MENU_STATUS_LIST_TYPE | MENU_STATUS_SUCCESS);
 	}
@@ -109,7 +203,7 @@ menuStatus_t menuRadioOptions(uiEvent_t *ev, bool isFirstRun)
 
 		if (ev->hasEvent || (menuDataGlobal.menuOptionsTimeout > 0))
 		{
-			handleEvent(ev);
+			MENU_PAGE_EVENT(ev, handleEvent);
 		}
 	}
 	return menuOptionsExitCode;
@@ -126,13 +220,13 @@ static void updateScreen(bool isFirstRun)
 	const char *rightSideUnitsStr;
 
 	displayClearBuf();
-	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, currentLanguage->radio_options);
+	bool settingOption = uiQuickKeysShowChoices(buf, SCREEN_LINE_BUFFER_SIZE, MENU_PAGE_TITLE(currentLanguage->radio_options));
 
-	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_END_ITERATION_VALUE; i++)
+	for (int i = MENU_START_ITERATION_VALUE; i <= MENU_PAGE_LAST_ITERATION; i++)
 	{
 		if ((settingOption == false) || (i == 0))
 		{
-			mNum = menuGetMenuOffset(NUM_RADIO_OPTIONS_MENU_ITEMS, i);
+			mNum = MENU_PAGE_ITEM(NUM_RADIO_OPTIONS_MENU_ITEMS, i);
 			if (mNum == MENU_OFFSET_BEFORE_FIRST_ENTRY)
 			{
 				continue;
@@ -260,7 +354,7 @@ static void updateScreen(bool isFirstRun)
 
 			snprintf(buf, SCREEN_LINE_BUFFER_SIZE, "%s:%s", leftSide, (rightSideVar[0] ? rightSideVar : (rightSideConst ? rightSideConst : "")));
 
-			if (i == 0)
+			if (mNum == menuDataGlobal.currentItemIndex)
 			{
 				bool wasPlaying = voicePromptsIsPlaying();
 
@@ -320,6 +414,7 @@ static void updateScreen(bool isFirstRun)
 		}
 	}
 
+	MENU_PAGE_FINISH();
 	displayRender();
 }
 
@@ -517,7 +612,7 @@ static void handleEvent(uiEvent_t *ev)
 						newVal = SAFE_MIN((newVal + (BUTTONCHECK_DOWN(ev, BUTTON_SK2) ? 10 : 100)), 4100);
 
 						settingsSet(nonVolatileSettings.userPower, newVal);
-						trxUpdate_PA_DAC_Drive();
+						MENU_PAGE_EFFECT(trxUpdate_PA_DAC_Drive());
 					}
 					break;
 				case RADIO_OPTIONS_MENU_DMR_CRC:
@@ -633,7 +728,7 @@ static void handleEvent(uiEvent_t *ev)
 						newVal = SAFE_MAX((newVal - (BUTTONCHECK_DOWN(ev, BUTTON_SK2) ? 10 : 100)), 0);
 
 						settingsSet(nonVolatileSettings.userPower, newVal);
-						trxUpdate_PA_DAC_Drive();
+						MENU_PAGE_EFFECT(trxUpdate_PA_DAC_Drive());
 					}
 					break;
 				case RADIO_OPTIONS_MENU_DMR_CRC:

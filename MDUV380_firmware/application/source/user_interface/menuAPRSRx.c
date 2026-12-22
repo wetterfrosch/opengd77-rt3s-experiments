@@ -41,7 +41,7 @@
 #define APRS_MON_STATUS_Y       (MENU_HEADER_HEIGHT + 2)
 #define APRS_MON_LIST_Y         (APRS_MON_STATUS_Y + FONT_SIZE_1_HEIGHT + 3)
 #define APRS_MON_BLOCK_H        ((3 * FONT_SIZE_1_HEIGHT) + 1)
-#define APRS_MON_FOOTER_H       10     // key bar at the bottom of every view
+#define APRS_MON_FOOTER_H       EMCOM_UI_KEYBAR_H     // key bar at the bottom of every view
 #define APRS_MON_BLOCKS         ((DISPLAY_SIZE_Y - APRS_MON_FOOTER_H - APRS_MON_LIST_Y) / APRS_MON_BLOCK_H)
 #define APRS_MON_RAW_LINES      ((DISPLAY_SIZE_Y - APRS_MON_FOOTER_H - APRS_MON_LIST_Y) / FONT_SIZE_1_HEIGHT)
 #define APRS_MON_HEX_PER_LINE   8U
@@ -222,31 +222,19 @@ static void aprsMonDrawHint(const char *line1, const char *line2)
 }
 
 // Small filled field with the text in the background colour ("chip")
+// Bottom bar (as the EMCOM footer): text on the left, optional chip on the right
 static int16_t aprsMonChip(int16_t x, int16_t y, const char *text, themeItem_t colour)
 {
-	int16_t w = (int16_t)((strlen(text) * 6) + 4);
-
-	displayThemeApply(colour, THEME_ITEM_BG);
-	displayFillRect(x, (y - 1), w, (FONT_SIZE_1_HEIGHT + 1), false);
-	displayPrintCore((x + 2), y, text, FONT_SIZE_1_BOLD, TEXT_ALIGN_LEFT, true);
-	displayThemeResetToDefault();
-	return w;
+	return emcomUiChip(x, y, text, colour, EMCOM_CHIP_SOLID, false);
 }
 
-// Bottom bar (as the EMCOM footer): text on the left, optional chip on the right
 static void aprsMonFooter(const char *text, const char *chip, themeItem_t chipColour)
 {
-	int16_t y = (DISPLAY_SIZE_Y - APRS_MON_FOOTER_H);
-
-	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
-	displayFillRect(0, y, DISPLAY_SIZE_X, APRS_MON_FOOTER_H, false);
-	displayThemeApply(THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
-	displayPrintCore(3, (y + 1), text, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+	emcomUiKeyBar(text);
 	if (chip)
 	{
-		aprsMonChip((DISPLAY_SIZE_X - 2 - (int16_t)((strlen(chip) * 6) + 4)), (y + 1), chip, chipColour);
+		emcomUiChip((DISPLAY_SIZE_X - 2), (EMCOM_UI_KEYBAR_Y + 2), chip, chipColour, EMCOM_CHIP_SOLID, true);
 	}
-	displayThemeResetToDefault();
 }
 
 // "KEY value" with the key muted
@@ -1290,7 +1278,7 @@ static void aprsMonSetView(aprsMonView_t view)
 
 static void aprsMonDraw(void)
 {
-	static const char *titles[] = { "APRS frames", "APRS stations", "APRS radar", "APRS messages" };
+	static const char *titles[] = { "FRAMES", "STATIONS", "RADAR", "MESSAGES" };
 	char line[APRS_MON_CHARS + 1];
 	aprsRxStatus_t st;
 
@@ -1323,51 +1311,26 @@ static void aprsMonDraw(void)
 	aprsRxGetStatus(&st);
 
 	uint32_t unread = aprsRxMessageUnreadCount();
-	const char *title = (aprsMonReplyActive ? "APRS message" : (aprsMonRawView ? "APRS raw" : titles[aprsMonView]));
 
+	// Right of the title: the view and its position, or that of the raw frame
+	if (aprsMonReplyActive)
+	{
+		snprintf(line, sizeof(line), "SEND");
+	}
+	else if (aprsMonRawView)
+	{
+		snprintf(line, sizeof(line), (aprsMonRawGone ? "RAW old" : "RAW %u/%u"), (unsigned)(aprsMonSelected + 1), (unsigned)aprsRxHistoryCount());
+	}
+	else
+	{
+		snprintf(line, sizeof(line), "%s %d/%d", titles[aprsMonView], (int)(aprsMonView + 1), (int)APRS_MON_VIEW_MAX);
+	}
 	displayClearBuf();
-#if defined(HAS_EMCOM_UI)
-	if (emcomStyleEnabled() == false)
-#endif
-	{
-		// Classic style: the title is centred, the MSG field on the right needs the room of "APRS "
-		if ((unread != 0) && (aprsMonRawView == false))
-		{
-			title += 5;
-		}
-	}
-	menuDisplayTitle(title);
+	menuDisplayTitleCounter("APRS", line);
 
-	// Status strip: state chip, audio level, frames OK / errors, the RX frequency (issue #45)
-	int16_t sy = (MENU_HEADER_HEIGHT + 2);
-	int16_t x = 2;
-
-	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
-	displayFillRect(0, MENU_HEADER_HEIGHT, DISPLAY_SIZE_X, (APRS_MON_LIST_Y - 2 - MENU_HEADER_HEIGHT), false);
-
-	switch (st.state)
-	{
-		case APRS_RX_STATE_LISTENING:
-			x += aprsMonChip(x, sy, "RX", THEME_ITEM_FG_RSSI_BAR) + 4;
-			break;
-		case APRS_RX_STATE_NO_CLOCK:
-			x += aprsMonChip(x, sy, "NO CLK", THEME_ITEM_FG_TX_COUNTER) + 4;
-			break;
-		default:
-			x += aprsMonChip(x, sy, ((trxGetMode() != RADIO_MODE_ANALOG) ? "FM ONLY" : "PAUSE"), THEME_ITEM_FG_RSSI_BAR_S9P) + 4;
-			break;
-	}
-
-	if (st.state == APRS_RX_STATE_LISTENING)
-	{
-		// audio level, 20 px
-		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG_HEADER_TEXT);
-		displayDrawRect(x, (sy + 1), 22, 6, true);
-		displayThemeApply(THEME_ITEM_FG_RSSI_BAR, THEME_ITEM_BG_HEADER_TEXT);
-		displayFillRect((x + 1), (sy + 2), (int16_t)((st.levelPercent * 20U) / 100U), 4, false);
-		x += 26;
-	}
-
+	int16_t sy = APRS_MON_STATUS_Y;
+	int16_t x = rxStrip();
+	int16_t freqX = rxStripFrequency();
 #if defined(HAS_APRS_DIGI)
 	if (aprsRxDigiIsActive())
 	{
@@ -1375,15 +1338,13 @@ static void aprsMonDraw(void)
 	}
 #endif
 
-	// "144.800" (42 px): the frequency the decoder listens on, right aligned
-	uint32_t freq = currentChannelData->rxFreq; // 10 Hz units
-	snprintf(line, sizeof(line), "%u.%03u", (unsigned)(freq / 100000U), (unsigned)((freq % 100000U) / 100U));
-	int16_t freqX = (int16_t)(DISPLAY_SIZE_X - 2 - (int16_t)(strlen(line) * 6));
-	displayThemeApply(THEME_ITEM_FG_RX_FREQ, THEME_ITEM_BG_HEADER_TEXT);
-	displayPrintCore(freqX, sy, line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-
 	aprsBeaconWait_t bcnWait = aprsBeaconingWaitReason();
-	if (bcnWait != APRS_BEACON_WAIT_NONE)
+	if (unread != 0)
+	{
+		snprintf(line, sizeof(line), "MSG %u", (unsigned)unread);
+		aprsMonChip(x, sy, line, THEME_ITEM_FG_RX_FREQ);
+	}
+	else if (bcnWait != APRS_BEACON_WAIT_NONE)
 	{
 		// Fork: an automatic beacon is held, say why instead of the frame counts
 		snprintf(line, sizeof(line), "BCN %s", aprsBeaconingWaitText(bcnWait));
@@ -1402,43 +1363,6 @@ static void aprsMonDraw(void)
 		}
 		displayThemeApply(THEME_ITEM_FG_HEADER_TEXT, THEME_ITEM_BG_HEADER_TEXT);
 		displayPrintCore(x, sy, line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-	}
-
-	displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-	displayDrawFastHLine(0, (APRS_MON_LIST_Y - 2), DISPLAY_SIZE_X, true);
-	displayThemeResetToDefault();
-
-	// Right of the title: the raw frame position, else unread messages, else the view position
-	if (aprsMonRawView)
-	{
-		if (aprsMonRawGone)
-		{
-			snprintf(line, sizeof(line), "old");
-		}
-		else
-		{
-			snprintf(line, sizeof(line), "%u/%u", (unsigned)(aprsMonSelected + 1), (unsigned)aprsRxHistoryCount());
-		}
-	}
-	else if (unread)
-	{
-		snprintf(line, sizeof(line), "MSG %u", (unsigned)unread);
-		aprsMonChip((DISPLAY_SIZE_X - 2 - (int16_t)((strlen(line) * 6) + 4)), 4, line, THEME_ITEM_FG_RX_FREQ);
-		line[0] = 0;
-	}
-	else if (aprsMonReplyActive == false)
-	{
-		snprintf(line, sizeof(line), "%d/%d", (int)(aprsMonView + 1), (int)APRS_MON_VIEW_MAX);
-	}
-	else
-	{
-		line[0] = 0;
-	}
-	if (line[0] != 0)
-	{
-		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG_MENU_NAME);
-		displayPrintCore((DISPLAY_SIZE_X - 3 - (int16_t)(strlen(line) * 6)), 4, line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-		displayThemeResetToDefault();
 	}
 
 	if (aprsMonReplyActive)

@@ -497,6 +497,13 @@ bool emcomScreenActive(void)
 	return ((root == UI_CHANNEL_MODE) && channelAllowed);
 }
 
+static struct
+{
+	uint32_t freq;
+	uint32_t ms;                        // 0: none
+	int16_t  dBm;
+} lastRx;
+
 static emcomState_t currentState(void)
 {
 	if (isTransmittingIgnoringAPRSBeaconing())
@@ -971,6 +978,18 @@ static int dbmToSegments(int dBm)
 
 void emcomDrawRssi(int dBm)
 {
+	if (currentState() == ST_RX) // the strongest level of the reception, see drawEmcomRows()
+	{
+		uint32_t now = ticksGetMillis();
+
+		if ((lastRx.freq != currentChannelData->rxFreq) || ((now - lastRx.ms) > 2000U) || (dBm > lastRx.dBm))
+		{
+			lastRx.dBm = (int16_t)dBm;
+		}
+		lastRx.freq = currentChannelData->rxFreq;
+		lastRx.ms = (now | 1U);
+	}
+
 	emcomDrawBar((dbmToSegments(dBm) * 5), false);
 }
 
@@ -1701,7 +1720,19 @@ static void drawEmcomRows(const emcomLayout_t *layout, const emcomPositionDispla
 	}
 	else
 	{
-		keyValue(2, y2, "POS", "no fix / location", pal->mut);
+		// no position: the last reception on this channel
+		if ((lastRx.ms != 0U) && (lastRx.freq == currentChannelData->rxFreq))
+		{
+			char age[8];
+
+			ageString((now - lastRx.ms), age, sizeof(age));
+			snprintf(buf, sizeof(buf), "%ddBm %s ago", lastRx.dBm, age);
+			keyValue(2, y2, "LAST RX", buf, pal->fg);
+		}
+		else
+		{
+			keyValue(2, y2, "LAST RX", "none yet", pal->mut);
+		}
 	}
 
 	// Last heard: DMR station, else the last APRS station
@@ -2526,19 +2557,6 @@ int16_t emcomUiKeyValue(int16_t x, int16_t y, const char *key, const char *value
 {
 	int16_t w = (int16_t)(emcomUiText(x, y, key, FONT_SIZE_1, THEME_ITEM_FG_DECORATION, false) + 4);
 	return (int16_t)(w + emcomUiText((x + w), y, value, FONT_SIZE_1, colour, false));
-}
-
-void emcomUiTitle(const char *title, const char *counter)
-{
-	char buf[SCREEN_LINE_BUFFER_SIZE + 4];
-	int maxChars = (int)((DISPLAY_SIZE_X - 8 - (counter ? ((int16_t)(strlen(counter) * 6) + 6) : 0)) / 8); // title: 8 px font from x 7
-
-	snprintf(buf, sizeof(buf), "%.*s", ((maxChars > 0) ? maxChars : 0), title); // translated titles can be long
-	menuDisplayTitle(buf);
-	if (counter)
-	{
-		emcomUiText((DISPLAY_SIZE_X - 3), 4, counter, FONT_SIZE_1, THEME_ITEM_FG_DECORATION, true);
-	}
 }
 
 void emcomUiStrip(void)

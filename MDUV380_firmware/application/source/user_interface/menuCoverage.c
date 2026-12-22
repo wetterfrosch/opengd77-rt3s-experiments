@@ -136,7 +136,7 @@ static void updateScreenEmcom(void)
 	snprintf(buf, sizeof(buf), "%u/%u", (unsigned)points, (unsigned)COVERAGE_POINTS_MAX);
 	emcomUiTitle("COVERAGE", buf);
 
-	// status strip: state, interval, memory used
+	// status strip: state, interval, frequency (the points of the memory are in the title)
 	emcomUiStrip();
 	{
 		const char *st = (cov.full ? "FULL" : (cov.recording ? (fix ? "REC" : "NO FIX") : "STOP"));
@@ -145,9 +145,7 @@ static void updateScreenEmcom(void)
 
 		snprintf(buf, sizeof(buf), "%us", (unsigned)intervals[cov.intervalIdx]);
 		emcomUiKeyValue(x, (EMCOM_UI_STRIP_Y + 2), "EVERY", buf, THEME_ITEM_FG_HEADER_TEXT);
-		snprintf(buf, sizeof(buf), "%u%%", (unsigned)((points * 100U) / COVERAGE_POINTS_MAX));
-		int16_t w = emcomUiText((DISPLAY_SIZE_X - 3), (EMCOM_UI_STRIP_Y + 2), buf, FONT_SIZE_1, THEME_ITEM_FG_HEADER_TEXT, true);
-		emcomUiText((DISPLAY_SIZE_X - 3 - w - 4), (EMCOM_UI_STRIP_Y + 2), "MEM", FONT_SIZE_1, THEME_ITEM_FG_DECORATION, true);
+		rxStripFrequency();
 	}
 
 	// level: dBm big, S units, carrier, a word for the level

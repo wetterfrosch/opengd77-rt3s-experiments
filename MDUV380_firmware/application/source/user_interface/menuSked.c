@@ -327,6 +327,10 @@ static void updateScreen(void)
 				drawListRow(i, (int16_t)(CL_LIST_Y + (i * CL_ROW_H)), CL_ROW_H);
 			}
 		}
+		if (ui.mode == SK_MODE_LIST)
+		{
+			menuListEnableDigits();
+		}
 	}
 
 	const char *keys = ((ui.mode == SK_MODE_EDIT) ? "UP/DN  < > SET  GRN SAVE" : "GRN EDIT  0 DEL  RED BACK");

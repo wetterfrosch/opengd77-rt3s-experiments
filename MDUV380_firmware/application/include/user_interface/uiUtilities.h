@@ -252,6 +252,7 @@ void uiUtilityRenderQSODataAndUpdateScreen(void);
 
 // QuickKeys
 void saveQuickkeyMenuIndex(char key, uint8_t menuId, uint8_t entryId, uint8_t function);
+void saveQuickkeyAction(char key, uint8_t action); // Fork: quickkeyAction_t
 void saveQuickkeyMenuLongValue(char key, uint8_t menuId, uint16_t entryiI);
 void saveQuickkeyContactIndex(char key, uint16_t contactId);
 
