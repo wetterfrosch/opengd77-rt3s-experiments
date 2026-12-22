@@ -85,6 +85,7 @@ static const uint16_t quickkeyChoices[] =
 	QUICKKEY_ACTIONVALUE(QUICKKEY_ACTION_MENU_NET_CONTROL),
 	QUICKKEY_ACTIONVALUE(QUICKKEY_ACTION_MENU_WAYPOINTS),
 	QUICKKEY_ACTIONVALUE(QUICKKEY_ACTION_MENU_SKED),
+	QUICKKEY_ACTIONVALUE(QUICKKEY_ACTION_MENU_DATA),
 	QUICKKEY_ACTIONVALUE(QUICKKEY_ACTION_MENU_DECODERS),
 	QUICKKEY_ACTIONVALUE(QUICKKEY_ACTION_MENU_DMR_SMS),
 	QUICKKEY_MENUVALUE_CHECKED(MENU_SSTV, 0, 0),
@@ -136,6 +137,8 @@ const char *quickkeyActionGetName(quickkeyAction_t action)
 			return "Decoders";
 		case QUICKKEY_ACTION_MENU_DMR_SMS:
 			return "DMR SMS";
+		case QUICKKEY_ACTION_MENU_DATA:
+			return "Data menu";
 #endif
 		default:
 			break;
@@ -158,6 +161,7 @@ static int quickkeyActionMenu(quickkeyAction_t action)
 		case QUICKKEY_ACTION_MENU_SKED:         return MENU_SKED;
 		case QUICKKEY_ACTION_MENU_DECODERS:     return MENU_DECODERS;
 		case QUICKKEY_ACTION_MENU_DMR_SMS:      return MENU_DMR_SMS;
+		case QUICKKEY_ACTION_MENU_DATA:         return MENU_GROUP_DATA;
 #endif
 		default:                                return -1;
 	}
@@ -264,6 +268,7 @@ bool quickkeyActionExecute(quickkeyAction_t action, bool isChannelMode)
 		case QUICKKEY_ACTION_MENU_SKED:
 		case QUICKKEY_ACTION_MENU_DECODERS:
 		case QUICKKEY_ACTION_MENU_DMR_SMS:
+		case QUICKKEY_ACTION_MENU_DATA:
 			// called from the Channel / VFO screen only (applicationMain.c), as the menu quickkeys
 			menuSystemPushNewMenu(quickkeyActionMenu(action));
 			return true;

@@ -37,6 +37,24 @@ static void handleEvent(uiEvent_t *ev);
 
 static menuStatus_t menuDisplayListExitCode = MENU_STATUS_SUCCESS;
 
+// Opened by SK2 + digit from the main screen: while SK2 is still held, the next digit opens an entry
+// (it would be stored as a quickkey otherwise)
+static bool quickkeySk2Held = false;
+
+#if defined(HAS_EMCOM_UI)
+// Icon tiles: in the EMCOM style, and always for the Data menu (made to be used as a quick menu)
+static bool useTiles(void)
+{
+#if defined(HAS_SSTV_MENU)
+	if (menuSystemGetCurrentMenuNumber() == MENU_GROUP_DATA)
+	{
+		return true;
+	}
+#endif
+	return emcomStyleEnabled();
+}
+#endif
+
 menuStatus_t menuDisplayMenuList(uiEvent_t *ev, bool isFirstRun)
 {
 	if (isFirstRun)
@@ -46,6 +64,7 @@ menuStatus_t menuDisplayMenuList(uiEvent_t *ev, bool isFirstRun)
 
 		menuDataGlobal.currentMenuList = (menuItemNewData_t *)menuDataGlobal.data[currentMenuNumber]->items;
 		menuDataGlobal.numItems = menuDataGlobal.data[currentMenuNumber]->numItems;
+		quickkeySk2Held = ((currentMenuNumber != MENU_MAIN_MENU) && (menuDataGlobal.controlData.stackPosition == 1));
 
 		if ((currentMenuNumber != MENU_MAIN_MENU) && (menuDataGlobal.controlData.stackPosition >= 1))
 		{
@@ -76,6 +95,11 @@ menuStatus_t menuDisplayMenuList(uiEvent_t *ev, bool isFirstRun)
 	else
 	{
 		menuDisplayListExitCode = MENU_STATUS_SUCCESS;
+
+		if (BUTTONCHECK_DOWN(ev, BUTTON_SK2) == 0)
+		{
+			quickkeySk2Held = false;
+		}
 
 		if (ev->hasEvent)
 		{
@@ -175,8 +199,30 @@ static void drawIcon(int16_t x, int16_t y, uiIcon_t icon, bool inverted)
 	}
 }
 
+#define TILE_NAME_CHARS   8  // FONT_SIZE_1 in a 51 pixel tile
+
+// Names under the icons: 3 columns, and only when all of them fit
+static bool tileNamesFit(void)
+{
+	if (menuDataGlobal.numItems > 9)
+	{
+		return false;
+	}
+	for (int k = 0; k < menuDataGlobal.numItems; k++)
+	{
+		const char *name = menuItemName(&menuDataGlobal.currentMenuList[k]);
+
+		if ((name == NULL) || (strlen(name) > TILE_NAME_CHARS))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 static void updateGridScreen(const char *title)
 {
+	const bool names = tileNamesFit();
 	const int cols = ((menuDataGlobal.numItems <= 9) ? 3 : 4);
 	const int16_t tileW = ((cols == 3) ? 51 : 38);
 	int sel = menuDataGlobal.currentItemIndex;
@@ -205,7 +251,7 @@ static void updateGridScreen(const char *title)
 		// icon: foreground colour, or the background colour on the selected tile
 		// (displaySetPixel(..., true) draws the foreground colour)
 		displayThemeApply(THEME_ITEM_FG_MENU_ITEM, THEME_ITEM_BG);
-		drawIcon((x + ((tileW - 16) / 2)), (y + 8), menuIcon(&menuDataGlobal.currentMenuList[k]), (selected == false));
+		drawIcon((x + ((tileW - 16) / 2)), (y + (names ? 4 : 8)), menuIcon(&menuDataGlobal.currentMenuList[k]), (selected == false));
 
 		if (k < 10)
 		{
@@ -213,6 +259,14 @@ static void updateGridScreen(const char *title)
 
 			displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
 			displayPrintCore((x + 2), (y + 1), num, FONT_SIZE_1, TEXT_ALIGN_LEFT, selected);
+		}
+
+		if (names)
+		{
+			const char *name = menuItemName(&menuDataGlobal.currentMenuList[k]);
+
+			displayThemeApply(THEME_ITEM_FG_MENU_ITEM, THEME_ITEM_BG);
+			displayPrintCore((x + ((tileW - ((int16_t)strlen(name) * 6)) / 2)), (y + 21), name, FONT_SIZE_1, TEXT_ALIGN_LEFT, selected);
 		}
 	}
 
@@ -290,7 +344,7 @@ static void updateScreen(bool isFirstRun)
 	}
 
 #if defined(HAS_EMCOM_UI)
-	if (emcomStyleEnabled())
+	if (useTiles())
 	{
 		updateGridScreen(mName);
 
@@ -408,7 +462,7 @@ static void handleEvent(uiEvent_t *ev)
 		menuSystemPushNewMenu(UI_LOCK_SCREEN);
 		return;
 	}
-	else if (KEYCHECK_SHORTUP_NUMBER(ev->keys) && (BUTTONCHECK_DOWN(ev, BUTTON_SK2)))
+	else if (KEYCHECK_SHORTUP_NUMBER(ev->keys) && (BUTTONCHECK_DOWN(ev, BUTTON_SK2)) && (quickkeySk2Held == false))
 	{
 		if (menuDataGlobal.currentMenuList[menuDataGlobal.currentItemIndex].menuNum != -1)
 		{
@@ -417,7 +471,7 @@ static void handleEvent(uiEvent_t *ev)
 		return;
 	}
 #if defined(HAS_EMCOM_UI)
-	else if (emcomStyleEnabled() && KEYCHECK_SHORTUP_NUMBER(ev->keys) && (BUTTONCHECK_DOWN(ev, BUTTON_SK1) == false))
+	else if (useTiles() && KEYCHECK_SHORTUP_NUMBER(ev->keys) && (BUTTONCHECK_DOWN(ev, BUTTON_SK1) == false))
 	{
 		// Fork: key number opens the tile directly (1..9, 0 = tenth)
 		int idx = ((ev->keys.key == KEY_0) ? 9 : (ev->keys.key - KEY_1));
