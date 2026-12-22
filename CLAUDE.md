@@ -14,8 +14,8 @@ This file is for whoever continues the work, human or AI. It lives on `combined`
 | `aprs-repeater` | APRS digipeater | own PR |
 | `menu-groups` | main menu in 9 groups, icons, Data quick menu | ask the maintainer first |
 | `sfr-timing-test` | DMR repeater step 0, a measurement only | never, fork only |
-| `combined` | all of the above except the DMR test: the build for daily use | never |
-| `combined-dmr` | `combined` + DMR test | never |
+| `combined` | all of the above except the DMR test | never |
+| `combined-dmr` | `combined` + DMR test: **the default build** | never |
 
 Rules:
 - Work on the feature branch, then merge it into `combined`, then `combined` into `combined-dmr`.
@@ -23,6 +23,25 @@ Rules:
 - `menu-groups` is based on `main` and does not know POCSAG. The POCSAG menu entry and icon are a commit on `combined`.
 - No details of the paging networks used for testing (names, frequencies, RICs) in code, comments or docs. DAPNET is fine.
 - AI-generated commits say so in the message.
+
+## Menu: `menu-groups` decides
+
+The menu structure is designed on `menu-groups` (in its own chat). `combined` and `combined-dmr` follow it: they take
+the structure over by merging and change nothing in it, except for adding the entries of our features.
+`menu-groups` itself stays free of these features, but its design has to leave room for them:
+
+| Feature | Where it is in the menu | What it needs |
+|---|---|---|
+| POCSAG | Data, key 3, tile and icon of its own | a view of the Decoders screen (`MENU_DECODERS`), opened by `menuDecodersSelectView()` |
+| APRS digipeater | Options > APRS, six entries at the end: Digi mode, call, alias, max, power, rate | stay at the end of that list, stored quickkeys point to positions in it |
+| RSSI graph | Signal > RSSI, no entry of its own | keys `1` / `3` time span, `0` clear on that screen |
+| DMR test | none, started by the channel name | nothing |
+
+Keys on the POCSAG screen: `*` RIC list, `3` debug view, `5` page in full, `0` clear, `#` next decoder, up / down scroll.
+
+Reserved for the combined branches, do not use on `menu-groups`: `MENU_STRING_DECODER_POCSAG` (-14) and `UI_ICON_POCSAG`.
+New names on `menu-groups` start at -15. The Data group must keep room for one more entry (8 at most without POCSAG),
+its names have at most 8 characters so that they fit under the icons.
 
 ## Build and test
 
