@@ -337,17 +337,23 @@ static bool parseCompressed(const char *q, uint32_t len, aprsRxPosition_t *pos)
 	return true;
 }
 
-static bool parsePositionAt(const char *q, uint32_t len, aprsRxPosition_t *pos)
+// Position at info[offset]
+static bool parsePositionAt(const char *info, uint32_t offset, uint32_t len, aprsRxPosition_t *pos)
 {
-	if (len == 0U)
+	if (offset >= len)
 	{
 		return false;
 	}
-	if (isDigitOrSpace(q[0]))
+
+	bool uncompressed = isDigitOrSpace(info[offset]);
+
+	if ((uncompressed ? parseUncompressed(&info[offset], (len - offset), pos) : parseCompressed(&info[offset], (len - offset), pos)) == false)
 	{
-		return parseUncompressed(q, len, pos);
+		return false;
 	}
-	return parseCompressed(q, len, pos);
+	pos->compressed = (uncompressed == false);
+	pos->commentPos = (uint16_t)(offset + (uncompressed ? 19U : 13U));
+	return true;
 }
 
 // Mic-E: latitude / flags in the destination address, longitude / speed / course in the info field
@@ -424,6 +430,7 @@ static bool parseMicE(const aprsRxParsed_t *p, const char *info, uint32_t len, a
 	pos->lon = (west ? -lon : lon);
 	pos->symCode = info[7];
 	pos->symTable = info[8];
+	pos->commentPos = 9U;
 
 	int sp = ((uint8_t)info[4] - 28);
 	int dc = ((uint8_t)info[5] - 28);
@@ -482,11 +489,11 @@ static bool parsePosition(const aprsRxParsed_t *p, aprsRxPosition_t *pos)
 	{
 		case '!':
 		case '=':
-			return parsePositionAt(&info[1], (len - 1U), pos);
+			return parsePositionAt(info, 1U, len, pos);
 
 		case '/':
 		case '@':
-			return ((len > 8U) && parsePositionAt(&info[8], (len - 8U), pos)); // 7 chars timestamp
+			return parsePositionAt(info, 8U, len, pos); // 7 chars timestamp
 
 		case ';': // object: 9 chars name, '*' / '_', 7 chars timestamp
 			if ((len < 19U) || ((info[10] != '*') && (info[10] != '_')))
@@ -495,7 +502,7 @@ static bool parsePosition(const aprsRxParsed_t *p, aprsRxPosition_t *pos)
 			}
 			copyTrimmed(pos->name, &info[1], 9U);
 			pos->killed = (info[10] == '_');
-			return parsePositionAt(&info[18], (len - 18U), pos);
+			return parsePositionAt(info, 18U, len, pos);
 
 		case ')': // item: 3..9 chars name, '!' / '_'
 		{
@@ -505,7 +512,7 @@ static bool parsePosition(const aprsRxParsed_t *p, aprsRxPosition_t *pos)
 				{
 					copyTrimmed(pos->name, &info[1], (i - 1U));
 					pos->killed = (info[i] == '_');
-					return parsePositionAt(&info[i + 1U], (len - i - 1U), pos);
+					return parsePositionAt(info, (i + 1U), len, pos);
 				}
 			}
 			return false;
