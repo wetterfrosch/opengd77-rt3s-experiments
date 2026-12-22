@@ -89,6 +89,8 @@ int main(void)
 	check("compressed spec", "APRS", "=/5L!!<*e7>7P[", 14, 1, 49.5, -72.75, 88, 67, NULL);
 	check("object", "APRS", ";LEADER   *092345z4903.50N/07201.75W>088/036", 45, 1, 49.058333, -72.029167, 88, 67, "LEADER");
 	check("item", "APRS", ")AID #2!4903.50N/07201.75WA", 27, 1, 49.058333, -72.029167, -1, -1, "AID #2");
+	check("weather: wind, not speed", "APRS", "!4903.50N/07201.75W_270/010g015t041", 35, 1, 49.058333, -72.029167, -1, -1, NULL);
+	check("weather compressed", "APRS", "=/5L!!<*e7_7P[g015t041", 22, 1, 49.5, -72.75, -1, -1, NULL);
 	check("status (no position)", "APRS", ">Net tonight 20:00", 18, 0, 0, 0, 0, 0, NULL);
 	check("message (no position)", "APRS", ":SP7TQ    :hi{1", 15, 0, 0, 0, 0, 0, NULL);
 

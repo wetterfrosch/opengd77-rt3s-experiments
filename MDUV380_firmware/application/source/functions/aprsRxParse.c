@@ -463,7 +463,7 @@ static void copyTrimmed(char *dst, const char *src, uint32_t len)
 	dst[len] = 0;
 }
 
-bool aprsRxParsePosition(const aprsRxParsed_t *p, aprsRxPosition_t *pos)
+static bool parsePosition(const aprsRxParsed_t *p, aprsRxPosition_t *pos)
 {
 	const char *info = (const char *)p->info;
 	uint32_t len = p->infoLen;
@@ -522,6 +522,19 @@ bool aprsRxParsePosition(const aprsRxParsed_t *p, aprsRxPosition_t *pos)
 	}
 
 	return false;
+}
+
+bool aprsRxParsePosition(const aprsRxParsed_t *p, aprsRxPosition_t *pos)
+{
+	bool ok = parsePosition(p, pos);
+
+	if (pos->symCode == '_')
+	{
+		// Weather station: the course / speed field holds the wind direction and speed
+		pos->courseDeg = -1;
+		pos->speedKmh = -1;
+	}
+	return ok;
 }
 
 // --- Messages -------------------------------------------------------------------
