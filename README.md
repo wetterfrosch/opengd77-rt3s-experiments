@@ -1,3 +1,17 @@
+# for by wetterfrosch
+
+highly AI-driven featureitis here in the following branches:
+
+- menu-groups - organizing all (sub)menus in a 3x4 grid view and changing values with a knob. (includes RSSI graph.)
+- RSSI graph - see a graph of signal in RSSI view.
+- POCSAG receiver - worked with 512, to be tested with 1200 baud.
+- APRS repeater - to be tested. A simplex repeater for APRS, configurable as "fill-in" or "wide" operation.
+- APRS payload decoder - to be tested. Views for position, weather, Mic-e messages.
+- sfr-timing-tests - dev & research for a possible simplex DMR repeater (live from one timeslot to the other)
+- combined-dmr - more or less combination of all(?) of the above.
+
+
+
 # SP7TEAM EMCOM firmware for the Retevis RT3S (OpenGD77 fork)
 
 [![Release](https://img.shields.io/github/v/release/sptq/opengd77-rt3s-experiments?include_prereleases&label=release)](https://github.com/sptq/opengd77-rt3s-experiments/releases)
