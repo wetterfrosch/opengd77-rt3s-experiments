@@ -46,10 +46,15 @@
 #define APRS_MON_BLOCKS         ((DISPLAY_SIZE_Y - APRS_MON_FOOTER_H - APRS_MON_LIST_Y) / APRS_MON_BLOCK_H)
 #define APRS_MON_RAW_LINES      ((DISPLAY_SIZE_Y - APRS_MON_FOOTER_H - APRS_MON_LIST_Y) / FONT_SIZE_1_HEIGHT)
 #define APRS_MON_HEX_PER_LINE   8U
-#define APRS_MON_DEC_Y          (APRS_MON_LIST_Y + FONT_SIZE_1_HEIGHT + 4) // decoded view, under the name
+#define APRS_MON_FRAME_H        18     // frame list: station line, line of values, separator
+#define APRS_MON_FRAMES         ((DISPLAY_SIZE_Y - APRS_MON_FOOTER_H - APRS_MON_LIST_Y) / APRS_MON_FRAME_H)
+#define APRS_MON_DEC_Y          (APRS_MON_LIST_Y + FONT_SIZE_1_HEIGHT + 4) // decoded view: path, under the name
 #define APRS_MON_DEC_ROW_H      9
-#define APRS_MON_DEC_LINES      8U     // 3 px separator and 8 lines above the key bar
-#define APRS_MON_DEC_COL2       13U    // second value of a line starts at this character
+#define APRS_MON_DEC_COL1       27     // keys end here (right aligned, 4 characters), values start 3 px after
+#define APRS_MON_DEC_COL2       118
+#define APRS_MON_DEC_VAL1       10U    // longest value next to a second one
+#define APRS_MON_DEC_VAL2       6U     // longest value in the second column
+#define APRS_MON_DEC_VAL        21U    // characters from the first value column to the edge
 typedef enum
 {
 	APRS_MON_VIEW_FRAMES = 0,
@@ -272,14 +277,152 @@ static int16_t aprsMonKeyValue(int16_t x, int16_t y, const char *key, const char
 }
 
 // --- Frames view ---------------------------------------------------------------
+// Decodes the frame into aprsMonText and adds the values that need more than the frame
+static void aprsMonDecode(const aprsRxFrame_t *frame, aprsRxDecoded_t *d, char *locator, size_t locatorSize, char *dist, size_t distSize)
+{
+	double myLat, myLon;
+
+	aprsRxDecode(frame, d, aprsMonText, sizeof(aprsMonText));
+	locator[0] = 0;
+	dist[0] = 0;
+	if (d->hasPos)
+	{
+		uint8_t buf[8];
+
+		memset(buf, 0, sizeof(buf));
+		coordsToMaidenhead(buf, d->lat, d->lon);
+		snprintf(locator, locatorSize, "%.6s", (char *)buf);
+		if (aprsRxOwnPosition(&myLat, &myLon))
+		{
+			aprsRxFormatDistance(aprsRxDistanceKm(myLat, myLon, d->lat, d->lon), dist, distSize);
+		}
+	}
+}
+
+typedef struct
+{
+	const char *key;
+	uint32_t    keyLen;
+	const char *value;
+	uint32_t    valueLen;
+} aprsMonField_t;
+
+// Next field of the decoder's text, false at the end
+static bool aprsMonNextField(const char **fields, aprsMonField_t *field)
+{
+	if (**fields == 0)
+	{
+		return false;
+	}
+	field->key = *fields;
+	field->value = (strchr(field->key, APRS_DECODE_FIELD_SEP) + 1);
+	field->keyLen = (uint32_t)(field->value - field->key - 1);
+	field->valueLen = strcspn(field->value, "\n");
+	*fields = (field->value + field->valueLen + 1);
+	return true;
+}
+
+// Adds a value to the line of a frame in the list, if it fits as a whole
+static void aprsMonAddValue(char *line, const char *prefix, const char *value, uint32_t valueLen)
+{
+	uint32_t n = strlen(line);
+	uint32_t gap = ((n > 0U) ? 1U : 0U);
+
+	if ((valueLen > 0U) && ((n + gap + strlen(prefix) + valueLen) <= APRS_MON_CHARS))
+	{
+		snprintf(&line[n], (APRS_MON_CHARS + 1U - n), "%s%s%.*s", (gap ? " " : ""), prefix, (int)valueLen, value);
+	}
+}
+
+// The main values of a frame in one line: what says most for its type, then the distance
+static void aprsMonSummary(const aprsRxDecoded_t *d, const char *locator, const char *dist, char *line)
+{
+	static const char *const keys[] = { "STAT", "FREQ", "TONE", "TO", "TEMP", "HUM", "WIND", "PRES" };
+	bool telemetry = (strcmp(d->type, "TELEMETRY") == 0);
+	const char *fields = d->fields;
+	const char *speed = NULL;
+	uint32_t speedLen = 0U;
+	aprsMonField_t f;
+
+	line[0] = 0;
+	while (aprsMonNextField(&fields, &f))
+	{
+		if ((f.keyLen == 3U) && (memcmp(f.key, "SPD", 3) == 0))
+		{
+			speed = f.value;
+			speedLen = f.valueLen;
+		}
+		else if (telemetry && (f.keyLen == 2U) && (f.key[0] == 'A'))
+		{
+			while ((f.valueLen > 1U) && (f.value[0] == '0') && (f.value[1] != '.')) // "073"
+			{
+				f.value++;
+				f.valueLen--;
+			}
+			aprsMonAddValue(line, "", f.value, f.valueLen);
+		}
+
+		for (uint32_t i = 0U; i < (sizeof(keys) / sizeof(keys[0])); i++)
+		{
+			if ((strlen(keys[i]) != f.keyLen) || (memcmp(keys[i], f.key, f.keyLen) != 0))
+			{
+				continue;
+			}
+
+			const char *prefix = "";
+
+			if (i == 0U)
+			{
+				if ((d->emergency == false) && (memcmp(f.value, "deleted", 7) != 0))
+				{
+					break; // "Off duty" and the like: in the decoded view
+				}
+			}
+			else if (i == 2U)
+			{
+				prefix = "T";
+			}
+			else if (i == 3U)
+			{
+				prefix = ">";
+			}
+			else if (i == 6U) // the speed, without the direction
+			{
+				const char *space = memchr(f.value, ' ', f.valueLen);
+
+				if (space != NULL)
+				{
+					f.valueLen -= (uint32_t)(space + 1 - f.value);
+					f.value = (space + 1);
+				}
+			}
+			else if (i == 7U) // without the tenths
+			{
+				char hpa[10];
+
+				snprintf(hpa, sizeof(hpa), "%.*shPa", (int)strcspn(f.value, "."), f.value);
+				aprsMonAddValue(line, "", hpa, strlen(hpa));
+				break;
+			}
+			aprsMonAddValue(line, prefix, f.value, f.valueLen);
+			break;
+		}
+	}
+	aprsMonAddValue(line, "", (dist[0] ? dist : locator), strlen(dist[0] ? dist : locator));
+	if (speed != NULL)
+	{
+		aprsMonAddValue(line, "", speed, speedLen);
+	}
+}
+
 static void aprsMonDrawFrames(void)
 {
 	char line[APRS_MON_CHARS + 1];
 	char age[8];
-	char text[APRS_MON_CHARS * 2 + 1];
+	char right[24];
 	uint32_t count = aprsRxHistoryCount();
 	uint32_t now = ticksGetMillis();
-	uint32_t first = ((aprsMonSelected >= APRS_MON_BLOCKS) ? (aprsMonSelected - APRS_MON_BLOCKS + 1) : 0);
+	uint32_t first = ((aprsMonSelected >= APRS_MON_FRAMES) ? (aprsMonSelected - APRS_MON_FRAMES + 1) : 0);
 
 	if (count == 0)
 	{
@@ -287,49 +430,50 @@ static void aprsMonDrawFrames(void)
 		return;
 	}
 
-	for (uint32_t b = 0; b < APRS_MON_BLOCKS; b++)
+	for (uint32_t b = 0; b < APRS_MON_FRAMES; b++)
 	{
 		uint32_t idx = (first + b);
 		const aprsRxFrame_t *f = aprsRxHistoryGet(idx);
-		aprsRxParsed_t p;
-		int16_t y = (APRS_MON_LIST_Y + (b * APRS_MON_BLOCK_H));
+		aprsRxDecoded_t d;
+		char locator[8];
+		char dist[12];
+		int16_t y = (APRS_MON_LIST_Y + (b * APRS_MON_FRAME_H));
 
 		if (f == NULL)
 		{
 			break;
 		}
 
+		aprsMonDecode(f, &d, locator, sizeof(locator), dist, sizeof(dist));
 		aprsMonAge((now - f->timeMs), age, sizeof(age));
+		snprintf(right, sizeof(right), "%s %4s", d.type, age);
+		aprsMonPrintRow(y, d.name, right, (idx == aprsMonSelected));
 
-		if (aprsRxParse(f, &p))
-		{
-			snprintf(line, sizeof(line), "%s>%s", p.src, p.dst);
-		}
-		else
-		{
-			snprintf(line, sizeof(line), "(bad header)");
-			p.info = f->data;
-			p.infoLen = 0;
-		}
-		aprsMonPrintRow(y, line, age, (idx == aprsMonSelected));
+		// Decoded values, then the text as received as far as it fits
+		aprsMonSummary(&d, locator, dist, line);
 
-		// Two lines of info
-		uint32_t n = 0;
-		for (uint16_t i = 0; (i < p.infoLen) && (n < (sizeof(text) - 1)); i++)
-		{
-			char c = (char)p.info[i];
-			text[n++] = (((c >= 0x20) && (c <= 0x7E)) ? c : '.');
-		}
-		text[n] = 0;
+		uint32_t n = strlen(line);
 
-		displayThemeApply(THEME_ITEM_FG_CHANNEL_CONTACT_INFO, THEME_ITEM_BG);
-		for (uint32_t l = 0; l < 2; l++)
+		displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
+		displayPrintCore(4, (y + FONT_SIZE_1_HEIGHT + 1), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+		if (d.emergency)
 		{
-			aprsMonSlice(text, n, (l * APRS_MON_CHARS), line);
-			displayPrintAt(4, (y + ((l + 1) * FONT_SIZE_1_HEIGHT)), line, FONT_SIZE_1);
+			line[strcspn(line, " ")] = 0; // only the word
+			displayThemeApply(THEME_ITEM_FG_TX_COUNTER, THEME_ITEM_BG);
+			displayPrintCore(4, (y + FONT_SIZE_1_HEIGHT + 1), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 		}
-		displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-		displayDrawFastHLine(0, (y + APRS_MON_BLOCK_H - 1), DISPLAY_SIZE_X, true);
+		if (n > 0U)
+		{
+			n++;
+		}
+		if (((n + strlen(d.rest)) <= APRS_MON_CHARS) || ((n + 8U) <= APRS_MON_CHARS)) // no scraps of a few characters
+		{
+			snprintf(line, sizeof(line), "%.*s", (int)(APRS_MON_CHARS - n), d.rest);
+			displayThemeApply(THEME_ITEM_FG_CHANNEL_CONTACT_INFO, THEME_ITEM_BG);
+			displayPrintCore((int16_t)(4 + (n * 6U)), (y + FONT_SIZE_1_HEIGHT + 1), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+		}
+		displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
+		displayDrawFastHLine(0, (y + APRS_MON_FRAME_H - 1), DISPLAY_SIZE_X, true);
 		displayThemeResetToDefault();
 	}
 
@@ -354,58 +498,53 @@ static bool aprsMonDecOpen(void)
 	return true;
 }
 
-// Decodes the frame into aprsMonText and adds the values that need more than the frame
-static void aprsMonDecode(aprsRxDecoded_t *d, char *locator, size_t locatorSize, char *dist, size_t distSize)
+// Key right aligned to the column edge, value left aligned after it
+static void aprsMonDecField(int16_t edge, int16_t y, const aprsMonField_t *f, bool alert)
 {
-	double myLat, myLon;
+	char text[APRS_MON_DEC_VAL + 1U];
 
-	aprsRxDecode(&aprsMonRawFrame, d, aprsMonText, sizeof(aprsMonText));
-	locator[0] = 0;
-	dist[0] = 0;
-	if (d->hasPos)
-	{
-		uint8_t buf[8];
-
-		memset(buf, 0, sizeof(buf));
-		coordsToMaidenhead(buf, d->lat, d->lon);
-		snprintf(locator, locatorSize, "%.6s", (char *)buf);
-		if (aprsRxOwnPosition(&myLat, &myLon))
-		{
-			aprsRxFormatDistance(aprsRxDistanceKm(myLat, myLon, d->lat, d->lon), dist, distSize);
-		}
-	}
+	snprintf(text, sizeof(text), "%.*s", (int)f->keyLen, f->key);
+	displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
+	displayPrintCore((int16_t)(edge - (int16_t)(strlen(text) * 6U)), y, text, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+	snprintf(text, sizeof(text), "%.*s", (int)f->valueLen, f->value);
+	displayThemeApply((alert ? THEME_ITEM_FG_TX_COUNTER : THEME_ITEM_FG_DEFAULT), THEME_ITEM_BG);
+	displayPrintCore((int16_t)(edge + 3), y, text, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 }
 
-// One "label value" pair. Two short ones share a line.
-static void aprsMonDecField(const char *label, uint32_t labelLen, const char *value, uint32_t valueLen, themeItem_t colour, uint32_t *line, uint32_t *col)
+// Digipeater path under the name, always visible. Returns the lines used.
+static uint32_t aprsMonDrawPath(void)
 {
-	char key[APRS_MON_CHARS + 1];
-	char val[APRS_MON_CHARS + 1];
-	uint32_t len = (labelLen + 1U + valueLen);
+	aprsRxParsed_t p;
+	char text[APRS_MON_DEC_VAL + 1U];
+	uint32_t lines = 0U;
+	uint32_t n = 0U;
 
-	if ((*col != 0U) && ((len > APRS_MON_DEC_COL2) || (*col > (APRS_MON_DEC_COL2 - 1U))))
+	if (aprsRxParse(&aprsMonRawFrame, &p) == false)
 	{
-		(*line)++;
-		*col = 0U;
-	}
-
-	if ((*line >= aprsMonDecScroll) && (*line < (aprsMonDecScroll + APRS_MON_DEC_LINES)))
-	{
-		snprintf(key, sizeof(key), "%.*s", (int)labelLen, label);
-		snprintf(val, sizeof(val), "%.*s", (int)valueLen, value);
-		aprsMonKeyValue((int16_t)(3 + (*col ? (APRS_MON_DEC_COL2 * 6U) : 0U)),
-				(int16_t)(APRS_MON_DEC_Y + ((*line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H)), key, val, colour);
+		return 0U;
 	}
 
-	if (*col != 0U)
+	displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
+	displayPrintCore((APRS_MON_DEC_COL1 - (4 * 6)), APRS_MON_DEC_Y, "PATH", FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+	displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
+
+	strcpy(text, ((p.pathCount == 0U) ? "direct" : ""));
+	for (uint32_t i = 0U; i < p.pathCount; i++)
 	{
-		(*line)++;
-		*col = 0U;
+		bool last = ((i + 1U) == p.pathCount);
+		uint32_t len = (strlen(p.path[i]) + (last ? 0U : 1U));
+
+		if ((n + len) > APRS_MON_DEC_VAL) // no call is split
+		{
+			displayPrintCore((APRS_MON_DEC_COL1 + 3), (int16_t)(APRS_MON_DEC_Y + (lines * APRS_MON_DEC_ROW_H)), text, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+			lines++;
+			n = 0U;
+		}
+		snprintf(&text[n], (sizeof(text) - n), "%s%s", p.path[i], (last ? "" : ","));
+		n += len;
 	}
-	else
-	{
-		*col = len;
-	}
+	displayPrintCore((APRS_MON_DEC_COL1 + 3), (int16_t)(APRS_MON_DEC_Y + (lines * APRS_MON_DEC_ROW_H)), text, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+	return (lines + 1U);
 }
 
 static void aprsMonDrawDecoded(void)
@@ -415,49 +554,87 @@ static void aprsMonDrawDecoded(void)
 	char dist[12];
 	char text[APRS_MON_CHARS + 1];
 	uint32_t line = 0U;
-	uint32_t col = 0U;
 
-	aprsMonDecode(&d, locator, sizeof(locator), dist, sizeof(dist));
+	aprsMonDecode(&aprsMonRawFrame, &d, locator, sizeof(locator), dist, sizeof(dist));
 
 	displayThemeApply(THEME_ITEM_FG_DEFAULT, THEME_ITEM_BG);
 	displayPrintCore(3, (APRS_MON_LIST_Y + 2), d.name, FONT_SIZE_1_BOLD, TEXT_ALIGN_LEFT, false);
 	aprsMonChip((int16_t)(DISPLAY_SIZE_X - 2 - (int16_t)((strlen(d.type) * 6) + 4)), (APRS_MON_LIST_Y + 2), d.type,
 			(d.emergency ? THEME_ITEM_FG_TX_COUNTER : THEME_ITEM_FG_RX_FREQ));
 
-	for (const char *f = d.fields; *f != 0; )
-	{
-		const char *value = (strchr(f, APRS_DECODE_FIELD_SEP) + 1);
-		const char *end = strchr(value, '\n');
+	// Name and path stay, the lines under them scroll
+	int16_t top = (int16_t)(APRS_MON_DEC_Y + (aprsMonDrawPath() * APRS_MON_DEC_ROW_H));
 
-		aprsMonDecField(f, (uint32_t)(value - f - 1), value, (uint32_t)(end - value),
-				((d.emergency && (strncmp(value, "EMERGENCY", 9) == 0)) ? THEME_ITEM_FG_TX_COUNTER : THEME_ITEM_FG_DEFAULT), &line, &col);
-		f = (end + 1);
+	displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
+	displayDrawFastHLine(0, top, DISPLAY_SIZE_X, true);
+	top += 3;
+
+	uint32_t visible = (uint32_t)((DISPLAY_SIZE_Y - APRS_MON_FOOTER_H - 3 - top) / APRS_MON_DEC_ROW_H); // 3: line above the text
+	uint32_t end = (aprsMonDecScroll + visible);
+
+	// Distance and position fill free places in the second column, else they come last
+	aprsMonField_t extra[2];
+	uint32_t extraCount = 0U;
+	uint32_t extraNext = 0U;
+
+	if (dist[0])
+	{
+		extra[extraCount++] = (aprsMonField_t){ "DIST", 4U, dist, strlen(dist) };
 	}
 	if (locator[0])
 	{
-		if (col != 0U)
-		{
-			line++; // position and distance on a line of their own
-			col = 0U;
-		}
-		aprsMonDecField("POS", 3U, locator, strlen(locator), THEME_ITEM_FG_DEFAULT, &line, &col);
-		if (dist[0])
-		{
-			aprsMonDecField("DIST", 4U, dist, strlen(dist), THEME_ITEM_FG_DEFAULT, &line, &col);
-		}
+		extra[extraCount++] = (aprsMonField_t){ "POS", 3U, locator, strlen(locator) };
 	}
-	if (col != 0U)
+
+	for (const char *fields = d.fields; ; line++)
 	{
-		line++;
+		aprsMonField_t left, right;
+		bool hasRight = false;
+
+		if (aprsMonNextField(&fields, &left) == false)
+		{
+			if (extraNext >= extraCount)
+			{
+				break;
+			}
+			left = extra[extraNext++];
+		}
+
+		if (left.valueLen <= APRS_MON_DEC_VAL1)
+		{
+			const char *after = fields;
+
+			if (aprsMonNextField(&after, &right) && (right.valueLen <= APRS_MON_DEC_VAL2))
+			{
+				fields = after;
+				hasRight = true;
+			}
+			else if ((extraNext < extraCount) && (extra[extraNext].valueLen <= APRS_MON_DEC_VAL2))
+			{
+				right = extra[extraNext++];
+				hasRight = true;
+			}
+		}
+
+		if ((line >= aprsMonDecScroll) && (line < end))
+		{
+			int16_t y = (int16_t)(top + ((line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H));
+
+			aprsMonDecField(APRS_MON_DEC_COL1, y, &left, (d.emergency && (strncmp(left.value, "EMERGENCY", 9) == 0)));
+			if (hasRight)
+			{
+				aprsMonDecField(APRS_MON_DEC_COL2, y, &right, false);
+			}
+		}
 	}
 
 	// The comment and all that was not decoded, wrapped, under a line
 	if (d.rest[0])
 	{
-		if ((line > 0U) && (line >= aprsMonDecScroll) && (line < (aprsMonDecScroll + APRS_MON_DEC_LINES)))
+		if ((line > 0U) && (line >= aprsMonDecScroll) && (line < end))
 		{
-			displayThemeApply(THEME_ITEM_FG_DECORATION, THEME_ITEM_BG);
-			displayDrawFastHLine(0, (int16_t)(APRS_MON_DEC_Y + ((line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H)), DISPLAY_SIZE_X, true);
+			displayThemeApply(THEME_ITEM_BG_HEADER_TEXT, THEME_ITEM_BG);
+			displayDrawFastHLine(0, (int16_t)(top + ((line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H)), DISPLAY_SIZE_X, true);
 		}
 		displayThemeApply(THEME_ITEM_FG_CHANNEL_CONTACT_INFO, THEME_ITEM_BG);
 
@@ -477,11 +654,11 @@ static void aprsMonDrawDecoded(void)
 					n = APRS_MON_CHARS; // one long word
 				}
 			}
-			if ((line >= aprsMonDecScroll) && (line < (aprsMonDecScroll + APRS_MON_DEC_LINES)))
+			if ((line >= aprsMonDecScroll) && (line < end))
 			{
 				memcpy(text, t, n);
 				text[n] = 0;
-				displayPrintCore(3, (int16_t)(APRS_MON_DEC_Y + 3 + ((line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H)), text, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
+				displayPrintCore(3, (int16_t)(top + 3 + ((line - aprsMonDecScroll) * APRS_MON_DEC_ROW_H)), text, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 			}
 			line++;
 			t += n;
@@ -493,7 +670,7 @@ static void aprsMonDrawDecoded(void)
 	}
 	displayThemeResetToDefault();
 
-	aprsMonDecMore = (line > (aprsMonDecScroll + APRS_MON_DEC_LINES));
+	aprsMonDecMore = (line > end);
 	aprsMonFooter((aprsMonDecMore ? "* RAW  DOWN MORE RED BACK" : "* RAW UP/DN NEXT RED BACK"), NULL, THEME_ITEM_FG_DEFAULT);
 }
 
@@ -1770,7 +1947,7 @@ static void aprsMonBuildPrompt(bool header)
 		char locator[8];
 		char dist[12];
 
-		aprsMonDecode(&d, locator, sizeof(locator), dist, sizeof(dist));
+		aprsMonDecode(&aprsMonRawFrame, &d, locator, sizeof(locator), dist, sizeof(dist));
 		voicePromptsAppendString(d.name);
 		voicePromptsAppendPrompt(PROMPT_SILENCE);
 		voicePromptsAppendString(d.type);
@@ -1808,33 +1985,30 @@ static void aprsMonBuildPrompt(bool header)
 		case APRS_MON_VIEW_FRAMES:
 		{
 			const aprsRxFrame_t *f = aprsRxHistoryGet(aprsMonSelected);
-			aprsRxParsed_t p;
 
 			if (f == NULL)
 			{
 				voicePromptsAppendLanguageString(currentLanguage->list_empty);
 			}
-			else if (aprsRxParse(f, &p))
+			else // as in the list: the values, then the text as received
 			{
-				char text[APRS_MON_CHARS * 2 + 1];
-				uint32_t n = 0;
+				aprsRxDecoded_t d;
+				char locator[8];
+				char dist[12];
+				char line[APRS_MON_CHARS + 1];
 
-				for (uint16_t i = 0; (i < p.infoLen) && (n < (sizeof(text) - 1)); i++)
-				{
-					char c = (char)p.info[i];
-					text[n++] = (((c >= 0x20) && (c <= 0x7E)) ? c : ' ');
-				}
-				text[n] = 0;
-
-				voicePromptsAppendString(p.src);
+				aprsMonDecode(f, &d, locator, sizeof(locator), dist, sizeof(dist));
+				aprsMonSummary(&d, locator, dist, line);
+				voicePromptsAppendString(d.name);
 				voicePromptsAppendPrompt(PROMPT_SILENCE);
 				voicePromptsAppendAge((now - f->timeMs) / 1000U);
 				voicePromptsAppendPrompt(PROMPT_SILENCE);
-				voicePromptsAppendString(text);
-			}
-			else
-			{
-				voicePromptsAppendLanguageString(currentLanguage->error);
+				voicePromptsAppendString(d.type);
+				voicePromptsAppendPrompt(PROMPT_SILENCE);
+				voicePromptsAppendString(line);
+				voicePromptsAppendPrompt(PROMPT_SILENCE);
+				snprintf(line, sizeof(line), "%.*s", APRS_MON_CHARS, d.rest);
+				voicePromptsAppendString(line);
 			}
 		}
 		break;

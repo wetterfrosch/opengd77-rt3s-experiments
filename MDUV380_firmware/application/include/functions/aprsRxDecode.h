@@ -11,7 +11,7 @@
 #include "functions/aprsRx.h"
 
 #define APRS_DECODE_TEXT_LEN   460U // fields (< 270) + rest (<= APRS_RX_STORED_LEN - 16 + "...") + NULs
-#define APRS_DECODE_FIELD_SEP  '\t' // between label and value; every field ends with '\n'
+#define APRS_DECODE_FIELD_SEP  '\t' // between label and value; every field ends with '\n'. Labels: 4 characters at most
 
 typedef struct
 {

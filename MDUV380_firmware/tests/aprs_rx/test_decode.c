@@ -36,7 +36,9 @@ static void check(const char *dst, const char *info, const char *type, const cha
 	aprsRxDecode(&f, &d, text, sizeof(text));
 	strcpy(got, d.fields);
 	for (char *c = got; *c; c++) *c = ((*c == '\t') ? '=' : ((*c == '\n') ? ';' : *c));
-	int good = !strcmp(d.type, type) && !strcmp(d.name, name) && !strcmp(got, fields) && !strcmp(d.rest, rest);
+	int fit = 1;
+	for (const char *c = d.fields; *c; c = strchr(c, '\n') + 1) fit &= ((strchr(c, '\t') - c) <= 4);
+	int good = fit && !strcmp(d.type, type) && !strcmp(d.name, name) && !strcmp(got, fields) && !strcmp(d.rest, rest);
 	printf("%-4s %-10s %-9s %s | %s\n", good ? "OK" : "FAIL", d.type, d.name, got, d.rest);
 	if (!good) { printf("     want %s %s %s | %s\n", type, name, fields, rest); fails++; }
 }
@@ -46,36 +48,36 @@ int main(void)
 {
 	// Weather
 	check("APRS", "!5231.20N/01324.60E_270/010g015t041r000p002h87b10132Station Berlin", "WEATHER", ME,
-		"TEMP=5 C;HUM=87%;WIND=270 16km/h;GUST=24km/h;PRESS=1013.2 hPa;RAIN/h=0.0mm;/24h=0.5mm;", "Station Berlin");
+		"TEMP=5C;HUM=87%;WIND=270 16km/h;GUST=24km/h;RAIN=0.0mm/h;/24h=0.5mm;PRES=1013.2hPa;", "Station Berlin");
 	check("APRS", "@221630z5231.20N/01324.60E_.../...g...t-05P123h00b.....L456s004wRSW", "WEATHER", ME,
-		"TEMP=-21 C;HUM=100%;TODAY=31.2mm;SNOW=10cm;LIGHT=456W/m2;TIME=22. 16:30 UTC;", "wRSW");
-	check("APRS", "!5231.20N/01324.60E_000/000g000t032X9.5V", "WEATHER", ME, "TEMP=0 C;WIND=0km/h;GUST=0km/h;", "X9.5V");
-	check("APRS", "=/5L!!<*e7_7P[g015t041", "WEATHER", ME, "TEMP=5 C;WIND=088 58km/h;GUST=24km/h;", "");
+		"TEMP=-21C;HUM=100%;DAY=31.2mm;SNOW=10cm;SUN=456W/m2;TIME=22. 16:30 UTC;", "wRSW");
+	check("APRS", "!5231.20N/01324.60E_000/000g000t032X9.5V", "WEATHER", ME, "TEMP=0C;WIND=0km/h;GUST=0km/h;", "X9.5V");
+	check("APRS", "=/5L!!<*e7_7P[g015t041", "WEATHER", ME, "TEMP=5C;WIND=088 58km/h;GUST=24km/h;", "");
 	check("APRS", "_12221630c220s004g005t077r000p000P000h50b09900#123wRSW", "WEATHER", ME,
-		"TIME=22.12. 16:30;TEMP=25 C;HUM=50%;WIND=220 6km/h;GUST=8km/h;PRESS=990.0 hPa;RAIN/h=0.0mm;/24h=0.0mm;TODAY=0.0mm;", "#123wRSW");
+		"TIME=22.12. 16:30;TEMP=25C;HUM=50%;WIND=220 6km/h;GUST=8km/h;RAIN=0.0mm/h;/24h=0.0mm;DAY=0.0mm;PRES=990.0hPa;", "#123wRSW");
 
 	// Positions
-	check("APRS", "!5231.20N/01324.60E>084/028/A=000200QRV 145.500", "POSITION", ME, "SPEED=52km/h;CRS=084;ALT=61m;", "QRV 145.500");
+	check("APRS", "!5231.20N/01324.60E>084/028/A=000200QRV 145.500", "POSITION", ME, "SPD=52km/h;CRS=084;ALT=61m;", "QRV 145.500");
 	check("APRS", "!5231.20N/01324.60E>/A=-00100", "POSITION", ME, "ALT=-30m;", "");
-	check("APRS", "!5231.20N/01324.60E#PHG5132 digi", "POSITION", ME, "POWER=25W;GAIN=3dB;HEIGHT=6m;DIR=090;", "digi");
-	check("APRS", "!5231.20N/01324.60E#PHG7300W2,DEn-N", "POSITION", ME, "POWER=49W;GAIN=0dB;HEIGHT=24m;DIR=omni;", "W2,DEn-N");
-	check("APRS", "/163045h5231.20N/01324.60E-RNG0050 hi", "POSITION", ME, "RANGE=80km;TIME=16:30:45 UTC;", "hi");
+	check("APRS", "!5231.20N/01324.60E#PHG5132 digi", "POSITION", ME, "PWR=25W;GAIN=3dB;HGT=6m;DIR=090;", "digi");
+	check("APRS", "!5231.20N/01324.60E#PHG7300W2,DEn-N", "POSITION", ME, "PWR=49W;GAIN=0dB;HGT=24m;DIR=omni;", "W2,DEn-N");
+	check("APRS", "/163045h5231.20N/01324.60E-RNG0050 hi", "POSITION", ME, "RNG=80km;TIME=16:30:45 UTC;", "hi");
 	check("APRS", "/12:45xx5231.20N/01324.60E-", "POSITION", ME, "TIME=12:45xx;", "");
-	check("APRS", "=/5L!!<*e7>7P[ Hi", "POSITION", ME, "SPEED=67km/h;CRS=088;", "Hi");
+	check("APRS", "=/5L!!<*e7>7P[ Hi", "POSITION", ME, "SPD=67km/h;CRS=088;", "Hi");
 	check("APRS", "=/5L!!<*e7OS]Q", "POSITION", ME, "ALT=3049m;", ""); // spec: 10004 ft
-	check("APRS", "=/5L!!<*e7>{?!", "POSITION", ME, "RANGE=32km;", ""); // spec: 20 miles
+	check("APRS", "=/5L!!<*e7>{?!", "POSITION", ME, "RNG=32km;", ""); // spec: 20 miles
 	check("APRS", "!5231.20N/01324.60E>|ss11223344|!Hey! /BRG", "POSITION", ME, "SEQ=7544;A1=1472;A2=1564;A3=1656;A4=1748;", "!Hey! /BRG");
 	check("APRS", "!5231.20N/01324.60E&DFS2360 left alone", "POSITION", ME, "", "DFS2360 left alone");
 
 	// Objects / items
 	check("APRS", ";DB0XYZ   *111111z5231.20N/01324.60Er145.650MHz T088 -060 Repeater Berlin", "OBJECT", "DB0XYZ",
-		"FREQ=145.650 MHz;TONE=88.5 Hz;SHIFT=-0.6 MHz;FROM=DL1ABC-9;", "Repeater Berlin");
+		"FREQ=145.650MHz;TONE=88.5;SHFT=-0.6MHz;FROM=DL1ABC-9;", "Repeater Berlin");
 	check("APRS", ";DB0ABC   *221630z5231.20N/01324.60Er439.27 MHz 1750 -760 R25k xyz", "OBJECT", "DB0ABC",
-		"FREQ=439.27 MHz;TONE=1750 Hz;SHIFT=-7.6 MHz;RANGE=25km;FROM=DL1ABC-9;TIME=22. 16:30 UTC;", "xyz");
-	check("APRS", ")AID #2_5231.20N/01324.60EA gone", "ITEM", "AID #2", "STATE=deleted;FROM=DL1ABC-9;", "gone");
+		"FREQ=439.27MHz;TONE=1750;SHFT=-7.6MHz;RNG=25km;FROM=DL1ABC-9;TIME=22. 16:30 UTC;", "xyz");
+	check("APRS", ")AID #2_5231.20N/01324.60EA gone", "ITEM", "AID #2", "STAT=deleted;FROM=DL1ABC-9;", "gone");
 
 	// Mic-E: 52 31.20N 013 24.60E, 28 kn, 84 deg. Status bits = first 3 characters
-	check("URSQ20", "`)4X\x1E" "l" "p>/`\"4T}QRV 145.500_%", "MIC-E", ME, "STATUS=Off duty;SPEED=52km/h;CRS=084;RADIO=Yaesu FTM-400DR;ALT=61m;", "QRV 145.500");
+	check("URSQ20", "`)4X\x1E" "l" "p>/`\"4T}QRV 145.500_%", "MIC-E", ME, "STAT=Off duty;ALT=61m;SPD=52km/h;CRS=084;RIG=Yaesu FTM-400DR;", "QRV 145.500");
 
 	// Messages
 	check("APRS", ":DL0XYZ-7 :Hallo{12", "MESSAGE", ME, "TO=DL0XYZ-7;NR=12;", "Hallo");
@@ -90,7 +92,7 @@ int main(void)
 	check("APRS", "T#MIC,1.5,22", "TELEMETRY", ME, "SEQ=MIC;A1=1.5;A2=22;", "");
 	check("APRS", "}DL2XYZ-5>APRS,TCPIP,DL1ABC-9*:!5231.20N/01324.60E>Test", "POSITION", "DL2XYZ-5", "VIA=DL1ABC-9;", "Test");
 	check("APRS", "}NOHEADER", "THIRD PARTY", ME, "", "}NOHEADER");
-	check("APRS", "$GPRMC,163045,A,5231.200,N,01324.600,E,28.0,084.4,221226,,*1B hi", "GPS", ME, "TIME=16:30:45 UTC;SPEED=52km/h;CRS=084;", "hi");
+	check("APRS", "$GPRMC,163045,A,5231.200,N,01324.600,E,28.0,084.4,221226,,*1B hi", "GPS", ME, "TIME=16:30:45 UTC;SPD=52km/h;CRS=084;", "hi");
 	check("APRS", "$GPGGA,163045,5231.200,N,01324.600,E,1,08,0.9,61.4,M,,,,*47", "GPS", ME, "TIME=16:30:45 UTC;ALT=61m;", "");
 	check("APRS", "$ULTW0031003702CE", "UNKNOWN", ME, "", "$ULTW0031003702CE");
 	check("APRS", "?APRS?", "QUERY", ME, "", "?APRS?");
@@ -109,7 +111,7 @@ int main(void)
 	// Mic-E emergency, position
 	const char *em = "`)4X\x1E" "l" "p>/";
 	mkFrame(&f, "523Q20", em, 9); aprsRxDecode(&f, &d, text, sizeof(text));
-	good = d.emergency && !strncmp(d.fields, "STATUS\tEMERGENCY\n", 17) && (fabs(d.lat - 52.52) < 1e-4) && (fabs(d.lon - 13.41) < 1e-4);
+	good = d.emergency && !strncmp(d.fields, "STAT\tEMERGENCY\n", 15) && (fabs(d.lat - 52.52) < 1e-4) && (fabs(d.lon - 13.41) < 1e-4);
 	printf("%-4s Mic-E emergency %s\n", good ? "OK" : "FAIL", d.type); fails += !good;
 
 	// Longest frame, cut off by the receiver: nothing lost before the mark

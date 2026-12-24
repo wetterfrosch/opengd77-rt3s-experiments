@@ -138,7 +138,7 @@ static void courseSpeed(fieldWriter_t *w, const aprsRxPosition_t *pos)
 {
 	if (pos->speedKmh >= 0)
 	{
-		field(w, "SPEED", "%dkm/h", pos->speedKmh);
+		field(w, "SPD", "%dkm/h", pos->speedKmh);
 		if (pos->speedKmh > 0)
 		{
 			field(w, "CRS", "%03d", pos->courseDeg);
@@ -264,7 +264,7 @@ static void frequency(fieldWriter_t *w, char *s)
 	{
 		return;
 	}
-	field(w, "FREQ", "%.*s MHz", ((f[6] == ' ') ? 6 : 7), f);
+	field(w, "FREQ", "%.*sMHz", ((f[6] == ' ') ? 6 : 7), f);
 
 	uint32_t end = (at + 10U);
 
@@ -299,7 +299,7 @@ static void frequency(fieldWriter_t *w, char *s)
 					tenths = ctcss[i];
 				}
 			}
-			field(w, "TONE", "%d.%d Hz", (tenths / 10), (tenths % 10));
+			field(w, "TONE", "%d.%d", (tenths / 10), (tenths % 10));
 		}
 		else if (((t[0] == 'D') || (t[0] == 'd')) && allDigits(&t[1], 3U))
 		{
@@ -307,7 +307,7 @@ static void frequency(fieldWriter_t *w, char *s)
 		}
 		else if ((strncmp(t, "1750", 4) == 0) || (strncmp(t, "l750", 4) == 0))
 		{
-			field(w, "TONE", "1750 Hz");
+			field(w, "TONE", "1750");
 		}
 		else if ((strncmp(t, "Toff", 4) == 0) || (strncmp(t, "toff", 4) == 0))
 		{
@@ -319,18 +319,18 @@ static void frequency(fieldWriter_t *w, char *s)
 
 			if ((o % 10) == 0)
 			{
-				field(w, "SHIFT", "%c%d.%d MHz", t[0], (o / 100), ((o / 10) % 10));
+				field(w, "SHFT", "%c%d.%dMHz", t[0], (o / 100), ((o / 10) % 10));
 			}
 			else
 			{
-				field(w, "SHIFT", "%c%d.%02d MHz", t[0], (o / 100), (o % 100));
+				field(w, "SHFT", "%c%d.%02dMHz", t[0], (o / 100), (o % 100));
 			}
 		}
 		else if ((t[0] == 'R') && allDigits(&t[1], 2U) && ((t[3] == 'k') || (t[3] == 'm')))
 		{
 			int r = number(&t[1], 2U);
 
-			field(w, "RANGE", "%dkm", ((t[3] == 'k') ? r : mphToKmh(r)));
+			field(w, "RNG", "%dkm", ((t[3] == 'k') ? r : mphToKmh(r)));
 		}
 		else
 		{
@@ -354,9 +354,9 @@ static uint32_t dataExtension(fieldWriter_t *w, const char *s)
 		int p = (s[3] - '0');
 		int dir = ((s[6] - '0') * 45);
 
-		field(w, "POWER", "%dW", (p * p));
+		field(w, "PWR", "%dW", (p * p));
 		field(w, "GAIN", "%cdB", s[5]);
-		field(w, "HEIGHT", "%dm", feetToM(10 << (s[4] - '0')));
+		field(w, "HGT", "%dm", feetToM(10 << (s[4] - '0')));
 		if (dir == 0)
 		{
 			field(w, "DIR", "omni");
@@ -369,7 +369,7 @@ static uint32_t dataExtension(fieldWriter_t *w, const char *s)
 	}
 	if ((strncmp(s, "RNG", 3) == 0) && allDigits(&s[3], 4U))
 	{
-		field(w, "RANGE", "%dkm", mphToKmh(number(&s[3], 4U)));
+		field(w, "RNG", "%dkm", mphToKmh(number(&s[3], 4U)));
 		return 7U;
 	}
 	return 0U;
@@ -447,7 +447,7 @@ static uint32_t weather(fieldWriter_t *w, const char *s, int windDir, int windMp
 
 	if (hasTemp)
 	{
-		field(w, "TEMP", "%d C", roundDiv(((temp - 32) * 5), 9));
+		field(w, "TEMP", "%dC", roundDiv(((temp - 32) * 5), 9));
 	}
 	if (hasHum)
 	{
@@ -468,18 +468,13 @@ static uint32_t weather(fieldWriter_t *w, const char *s, int windDir, int windMp
 	{
 		field(w, "GUST", "%dkm/h", mphToKmh(gust));
 	}
-	if (hasPress)
-	{
-		field(w, "PRESS", "%d.%d hPa", (press / 10), (press % 10));
-	}
-
 	// 1/100 inch -> 1/10 mm
 	rain1 = roundDiv((rain1 * 254), 100);
 	rain24 = roundDiv((rain24 * 254), 100);
 	rainDay = roundDiv((rainDay * 254), 100);
 	if (hasRain1)
 	{
-		field(w, "RAIN/h", "%d.%dmm", (rain1 / 10), (rain1 % 10));
+		field(w, "RAIN", "%d.%dmm/h", (rain1 / 10), (rain1 % 10));
 	}
 	if (hasRain24)
 	{
@@ -487,7 +482,11 @@ static uint32_t weather(fieldWriter_t *w, const char *s, int windDir, int windMp
 	}
 	if (hasRainDay)
 	{
-		field(w, "TODAY", "%d.%dmm", (rainDay / 10), (rainDay % 10));
+		field(w, "DAY", "%d.%dmm", (rainDay / 10), (rainDay % 10));
+	}
+	if (hasPress)
+	{
+		field(w, "PRES", "%d.%dhPa", (press / 10), (press % 10));
 	}
 	if (hasSnow)
 	{
@@ -495,7 +494,7 @@ static uint32_t weather(fieldWriter_t *w, const char *s, int windDir, int windMp
 	}
 	if (hasLight)
 	{
-		field(w, "LIGHT", "%dW/m2", light);
+		field(w, "SUN", "%dW/m2", light);
 	}
 	return at;
 }
@@ -530,16 +529,16 @@ static void micEStatus(fieldWriter_t *w, aprsRxDecoded_t *d, const char *dst)
 	d->emergency = (bits == 0U);
 	if (custom)
 	{
-		field(w, "STATUS", "Custom-%u", (unsigned)(7U - bits));
+		field(w, "STAT", "Custom-%u", (unsigned)(7U - bits));
 	}
 	else
 	{
-		field(w, "STATUS", "%s", names[bits]);
+		field(w, "STAT", "%s", names[bits]);
 	}
 }
 
 // Radio from the first / last chars of the comment (list: github.com/aprsorg/aprs-deviceid)
-static void micERadio(fieldWriter_t *w, char *s)
+static const char *micERadio(char *s)
 {
 	static const struct { char suffix[3]; const char *name; } radios[] = {
 			{ "_ ", "Yaesu VX-8" }, { "_\"", "Yaesu FTM-350" }, { "_#", "Yaesu VX-8G" }, { "_$", "Yaesu FT1D" },
@@ -558,9 +557,8 @@ static void micERadio(fieldWriter_t *w, char *s)
 		{
 			if (memcmp(&s[len - 2U], radios[i].suffix, 2) == 0)
 			{
-				field(w, "RADIO", "%s", radios[i].name);
 				s[len - 2U] = 0;
-				break;
+				return radios[i].name;
 			}
 		}
 	}
@@ -568,31 +566,32 @@ static void micERadio(fieldWriter_t *w, char *s)
 	{
 		bool handheld = (s[0] == '>');
 		char last = ((len >= 2U) ? s[len - 1U] : 0);
-		const char *name = (handheld ? "TH-D7" : "TM-D700");
+		const char *name = (handheld ? "Kenwood TH-D7" : "Kenwood TM-D700");
 
 		if (last == '=')
 		{
-			name = (handheld ? "TH-D72" : "TM-D710");
+			name = (handheld ? "Kenwood TH-D72" : "Kenwood TM-D710");
 		}
 		else if (last == '&')
 		{
-			name = (handheld ? "TH-D75" : "TM-D750");
+			name = (handheld ? "Kenwood TH-D75" : "Kenwood TM-D750");
 		}
 		else if (handheld && (last == '^'))
 		{
-			name = "TH-D74";
+			name = "Kenwood TH-D74";
 		}
 		else
 		{
 			last = 0;
 		}
-		field(w, "RADIO", "Kenwood %s", name);
 		if (last != 0)
 		{
 			s[len - 1U] = 0;
 		}
 		cut(s, 0U, 1U);
+		return name;
 	}
+	return NULL;
 }
 
 // "xyz}" at the start of the comment: base 91 metres above -10000 m
@@ -761,7 +760,7 @@ static bool nmea(fieldWriter_t *w, aprsRxDecoded_t *d, char *s)
 	{
 		if (nmeaField(s, 7U, &f, &len) && (len > 0U))
 		{
-			field(w, "SPEED", "%dkm/h", roundDiv((nmeaTenths(f) * 463), 2500));
+			field(w, "SPD", "%dkm/h", roundDiv((nmeaTenths(f) * 463), 2500));
 		}
 		if (nmeaField(s, 8U, &f, &len) && (len > 0U))
 		{
@@ -795,9 +794,14 @@ static void decodePosition(fieldWriter_t *w, aprsRxDecoded_t *d, const aprsRxPos
 
 	if (micE)
 	{
-		courseSpeed(w, pos);
-		micERadio(w, rest);
+		const char *radio = micERadio(rest);
+
 		micEAltitude(w, rest);
+		courseSpeed(w, pos);
+		if (radio != NULL)
+		{
+			field(w, "RIG", "%s", radio);
+		}
 	}
 	else if (isWeatherSymbol(pos))
 	{
@@ -843,7 +847,7 @@ static void decodePosition(fieldWriter_t *w, aprsRxDecoded_t *d, const aprsRxPos
 				}
 				else if (c == '{')
 				{
-					field(w, "RANGE", "%dkm", (int)((2.0 * pow(1.08, (sp - 33)) * 1.609) + 0.5));
+					field(w, "RNG", "%dkm", (int)((2.0 * pow(1.08, (sp - 33)) * 1.609) + 0.5));
 				}
 				else
 				{
@@ -949,7 +953,7 @@ void aprsRxDecode(const aprsRxFrame_t *frame, aprsRxDecoded_t *d, char *text, ui
 		d->type = (micE ? "MIC-E" : ((dti == ';') ? "OBJECT" : ((dti == ')') ? "ITEM" : "POSITION")));
 		if (pos.killed)
 		{
-			field(&w, "STATE", "deleted");
+			field(&w, "STAT", "deleted");
 		}
 		if (micE)
 		{

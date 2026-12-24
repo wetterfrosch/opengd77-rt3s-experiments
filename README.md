@@ -631,9 +631,10 @@ frequency it listens on (`144.800`, the channel / VFO RX frequency). The view
 number sits right in the title bar; `MSG n` takes its place while there are
 unread messages.
 
-* **frames** — last 8 frames; `*` opens the selected one decoded: station,
-  type (`WEATHER`, `MIC-E`, `OBJECT`, `MESSAGE`, `TELEMETRY`...), its values in
-  metric units, locator and distance, and under a line the comment with
+* **frames** — last 8 frames, five at a time: station, type (`WEATHER`,
+  `MIC-E`, `OBJECT`, `MESSAGE`, `TELEMETRY`...), age and the main values; text
+  as received is blue. `*` opens the selected one decoded: station, type,
+  digipeater path (`*`: has repeated the frame), its values in metric units, locator and distance, and under a line the comment with
   everything that was not decoded, as received. `UP` / `DOWN` go through a long
   text, then to the next frame. `*` again shows the frame raw (full TNC2 line +
   hex dump), `RED` goes back one step,
