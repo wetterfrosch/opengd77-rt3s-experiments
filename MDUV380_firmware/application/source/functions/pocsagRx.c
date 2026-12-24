@@ -788,17 +788,14 @@ static void channelInit(pocsagChannel_t *c, uint16_t baud, uint32_t variant)
 	c->state = CH_SEARCH;
 }
 
-// Variant 'J' (edge template) is only built into the host tests: the firmware decodes 1200 baud with 'A'.
-#ifdef POCSAG_RX_TEST_TABLE
+// Variant 'J' (edge template): 512 baud with the HR-C6000 filter open.
 static const float corrTemplate[POCSAG_CORR_LEN] =
 {
 	0.224f, 0.194f, 0.101f, 0.020f, -0.073f, -0.119f, -0.101f, -0.313f, -0.414f, 0.145f, 0.546f, 0.346f, 0.164f, 0.026f, -0.155f, -0.237f, -0.237f
 };
 static int16_t corrHist[POCSAG_CORR_LEN]; // the last samples, oldest first
-#endif
 static float   corrValue;                 // match of the newest samples with the template (about 8 samples late)
 
-#ifdef POCSAG_RX_TEST_TABLE
 static void corrPush(int16_t raw)
 {
 	float sum = 0.0f;
@@ -814,9 +811,6 @@ static void corrPush(int16_t raw)
 	}
 	corrValue = sum;
 }
-#else
-#define corrPush(raw) ((void)(raw))
-#endif
 
 static void channelSample(pocsagChannel_t *c, float x)
 {
@@ -962,9 +956,7 @@ void pocsagRxInit(pocsagRxCallback_t cb)
 	//   3 'D' high pass 600 Hz undone   4 'E' high pass 1 kHz undone   5 'F' 2 kHz (no de-emphasis)   6 'G' / 7 'H' pulse at every edge (two thresholds)   8 'J' match with the shape of an edge
 	// 512 baud survives the voice path well (long bits), the faster ones need the compensation.
 	// One channel only in the firmware: every channel costs about 200 bytes of the scarce RAM. The others stay in the code for experiments.
-#ifdef POCSAG_RX_TEST_TABLE
 	memset(corrHist, 0, sizeof(corrHist));
-#endif
 	corrValue = 0.0f;
 	static const struct { uint16_t baud; uint8_t variant; } table[POCSAG_CHANNELS] =
 	{
@@ -973,10 +965,10 @@ void pocsagRxInit(pocsagRxCallback_t cb)
 		{ 1200U, 0U }, { 1200U, 1U },
 		{ 1600U, 0U }, { 1600U, 2U } // FLEX: only the sync pattern is looked for
 #else
-		// DAPNET: 1200 baud, plain slicer 'A'. (The edge matching variant 'J' reads the 512 baud audio of the RT3S with the
-		// HR-C6000 filter open, see POCSAG_CORR_*; it is cut for 15.6 samples per bit and only built into the host tests.)
-		// FLEX (1600 baud, sync only) is left out: RAM.
-		{ 1200U, 0U }
+		// Both rates are tried at the same time. 512 baud: edge matching 'J' (it reads the audio of the RT3S with the
+		// HR-C6000 filter open, see POCSAG_CORR_*, and is cut for 15.6 samples per bit). 1200 baud (DAPNET): the plain
+		// slicer 'A'. FLEX (1600 baud, sync only) is left out: RAM.
+		{ 512U, 8U }, { 1200U, 0U }
 #endif
 	};
 

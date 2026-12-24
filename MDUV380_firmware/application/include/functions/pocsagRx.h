@@ -30,7 +30,7 @@
 #ifdef POCSAG_RX_TEST_TABLE
 #define POCSAG_RX_CHANNELS     8U    // host tests: all variants
 #else
-#define POCSAG_RX_CHANNELS     1U    // decoders in parallel, see the table in pocsagRx.c (every one keeps a page buffer: RAM)
+#define POCSAG_RX_CHANNELS     2U    // decoders in parallel, see the table in pocsagRx.c (every one keeps a page buffer: RAM)
 #endif
 #define POCSAG_RX_SCOPE_LEN    160U  // raw samples kept for the debug view (20 ms)
 
