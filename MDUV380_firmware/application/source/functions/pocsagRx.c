@@ -127,13 +127,13 @@ static pocsagChannel_t channels[POCSAG_CHANNELS];
 // row, the bits that follow are the sync word. 40 bits later every channel's last 64 bits are kept.
 #define POCSAG_PRE_MIN_ALT   32U
 #define POCSAG_PRE_AFTER     40U
-static uint8_t preAlt;
-static uint8_t preCount;       // bits since the end of the preamble (0: not counting)
+static uint8_t preAlt[POCSAG_CHANNELS];
+static uint8_t preCount[POCSAG_CHANNELS]; // bits since the end of the preamble (0: not counting); every channel looks for it in its own bits
 static uint8_t preSnapshots;
 static volatile uint8_t scopeFreezeAt = 11U; // bits after the end of the preamble (11, 21, 31, 41)
 static volatile bool scopeAutoPre;   // freeze the scope 10 bits after the end of a preamble (scope page)
 static uint32_t preSnap[POCSAG_CHANNELS][2];
-static bool prePrev;
+static bool prePrev[POCSAG_CHANNELS];
 static pocsagRxCallback_t callback;
 static pocsagRxStats_t stats;
 static pocsagRxDebug_t debugPublished;
@@ -582,27 +582,27 @@ static void channelBit(pocsagChannel_t *c, bool bit)
 			bitLogCount[n]++;
 		}
 	}
-	if (c == &channels[0])
 	{
-		if (preCount != 0U)
+		const uint32_t pn = (uint32_t)(c - channels);
+		if (preCount[pn] != 0U)
 		{
-			if (preCount == 6U)
+			if (preCount[pn] == 6U)
 			{
 				// a real preamble end is followed by the sync word 0 11111 00..: bits 1..5 are equal; a single misread edge in the preamble is not
 				uint32_t ones = popcount32((uint32_t)((c->histLo >> 1) & 0x1FU));
 				if ((ones > 1U) && (ones < 4U))
 				{
-					preCount = 0U;
-					preAlt = 0U;
-					prePrev = bit;
+					preCount[pn] = 0U;
+					preAlt[pn] = 0U;
+					prePrev[pn] = bit;
 					goto preDone;
 				}
 			}
-			if ((++preCount == scopeFreezeAt) && scopeAutoPre && (scopeMode == POCSAG_SCOPE_LIVE))
+			if ((++preCount[pn] == scopeFreezeAt) && scopeAutoPre && (scopeMode == POCSAG_SCOPE_LIVE))
 			{
 				scopeMode = POCSAG_SCOPE_FROZEN; // the window shows the first 10 bits of the sync word
 			}
-			if (preCount > POCSAG_PRE_AFTER)
+			if (preCount[pn] > POCSAG_PRE_AFTER)
 			{
 				for (uint32_t i = 0U; i < POCSAG_CHANNELS; i++)
 				{
@@ -610,25 +610,25 @@ static void channelBit(pocsagChannel_t *c, bool bit)
 					preSnap[i][1] = channels[i].histHi;
 				}
 				preSnapshots++;
-				preCount = 0U;
+				preCount[pn] = 0U;
 			}
 		}
-		else if (bit != prePrev)
+		else if (bit != prePrev[pn])
 		{
-			if (preAlt < 255U)
+			if (preAlt[pn] < 255U)
 			{
-				preAlt++;
+				preAlt[pn]++;
 			}
 		}
 		else
 		{
-			if (preAlt >= POCSAG_PRE_MIN_ALT)
+			if (preAlt[pn] >= POCSAG_PRE_MIN_ALT)
 			{
-				preCount = 1U;
+				preCount[pn] = 1U;
 			}
-			preAlt = 0U;
+			preAlt[pn] = 0U;
 		}
-		prePrev = bit;
+		prePrev[pn] = bit;
 	}
 preDone:
 	if (c->baud == 1600U)
@@ -978,8 +978,9 @@ void pocsagRxInit(pocsagRxCallback_t cb)
 	}
 	callback = cb;
 	memset(&stats, 0, sizeof(stats));
-	preAlt = 0U;
-	preCount = 0U;
+	memset(preAlt, 0, sizeof(preAlt));
+	memset(preCount, 0, sizeof(preCount));
+	memset(prePrev, 0, sizeof(prePrev));
 	scopeSamples = 0U;
 	memset(bitLogPos, 0, sizeof(bitLogPos));
 	memset(bitLogVal, 0, sizeof(bitLogVal));

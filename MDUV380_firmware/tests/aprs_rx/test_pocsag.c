@@ -741,6 +741,32 @@ static void testScopeAutoPreamble(void)
 	pocsagRxScopeFreeze(false);
 }
 
+// 1200 baud (DAPNET): the end of the preamble is found by the 1200 baud channel itself, not only by the first channel
+static void testPreambleAt1200(void)
+{
+	static const page_t p = { 1048575U, 3, false, "Sync at 1200" };
+	channel_t ch = cleanChannel(1200.0);
+	uint32_t lo = 0U, hi = 0U;
+
+	buildTransmission(&p, 1, -1, -1);
+	modulate(&ch);
+	pocsagRxInit(onMessage);
+	pocsagRxScopeAutoPreamble(true);
+	rxCount = 0;
+	for (int i = 0; i < audioCount; i += 256)
+	{
+		int n = (audioCount - i) < 256 ? (audioCount - i) : 256;
+		pocsagRxProcess(&audio[i], (uint32_t)n, 1U);
+	}
+	CHECK(pocsagRxScopeState() == POCSAG_SCOPE_FROZEN, "1200 baud: the scope froze at the end of the preamble");
+	pocsagRxScopeAutoPreamble(false);
+	pocsagRxScopeFreeze(false);
+	uint8_t n = pocsagRxPreambleSnapshot(4U, &lo, &hi);
+	uint64_t v = ((uint64_t)hi << 32) | lo;
+	CHECK(n >= 1U, "1200 baud: a snapshot was taken");
+	CHECK((uint32_t)((v >> 9) & 0xFFFFFFFFULL) == 0x7CD215D8U, "1200 baud: sync word found in the snapshot: %08X", (unsigned)((v >> 9) & 0xFFFFFFFFULL));
+}
+
 // the bit log under the scope: a clean 512 baud transmission read at 15.6 samples per bit, newest first
 static void testBitLog(void)
 {
@@ -918,6 +944,7 @@ int main(void)
 	testEdgeShape(800.0, 0.0);
 	testEdgeShape(1500.0, 9000.0);
 	testScopeAutoPreamble();
+	testPreambleAt1200();
 	testBitLog();
 	testBitHistory();
 	testPreambleSnapshot();
