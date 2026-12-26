@@ -816,6 +816,52 @@ static void testToneEnd(void)
 	CHECK(edgesBefore >= 4, "preamble edges before it: %d", edgesBefore);
 	pocsagRxScopeAutoPreamble(false);
 	pocsagRxScopeFreeze(false);
+
+	// a fade in the middle of the preamble (missed zero crossings) must not be taken for the end of it
+	int first = 0;
+	while ((first < audioCount) && (audio[first] > -1000) && (audio[first] < 1000))
+	{
+		first++;
+	}
+	printf("signal starts at sample %d of %d\n", first, audioCount);
+	for (int i = first + 1500; i < first + 1512; i++) // 190 bits into the preamble
+	{
+		audio[i] = 0;
+	}
+	pocsagRxInit(onMessage);
+	pocsagRxScopeAutoPreamble(true);
+	for (int i = 0; i < audioCount; i += 256)
+	{
+		int n = (audioCount - i) < 256 ? (audioCount - i) : 256;
+		pocsagRxProcess(&audio[i], (uint32_t)n, 1U);
+	}
+	run = 0;
+	longest = 0;
+	for (uint32_t i = 0U; i < POCSAG_RX_SCOPE_LEN; i++)
+	{
+		int s = (pocsagRxScopeSample(i) > 0) ? 1 : -1;
+		if ((i > 0U) && (s == prev))
+		{
+			run++;
+		}
+		else
+		{
+			if (run > longest)
+			{
+				longest = run;
+			}
+			run = 1;
+		}
+		prev = s;
+	}
+	if (run > longest)
+	{
+		longest = run;
+	}
+	CHECK(pocsagRxScopeState() == POCSAG_SCOPE_FROZEN, "with a fade: the scope froze");
+	CHECK((longest >= 36) && (longest <= 48), "with a fade: the window is at the sync word, longest run %d", longest);
+	pocsagRxScopeAutoPreamble(false);
+	pocsagRxScopeFreeze(false);
 }
 
 // the bit log under the scope: a clean 512 baud transmission read at 15.6 samples per bit, newest first

@@ -840,6 +840,10 @@ static void toneTrack(int16_t raw)
 					toneCount++;
 				}
 			}
+			else if ((toneCount >= POCSAG_TONE_MIN) && (iv >= 1.6f * toneT) && (iv <= 2.6f * toneT))
+			{
+				// a missed crossing (fade) or the 2 bit run at the start of the sync word: keep counting
+			}
 			else
 			{
 				toneT = iv;
@@ -849,10 +853,11 @@ static void toneTrack(int16_t raw)
 		toneSign = sign;
 		toneSince = 0U;
 	}
-	else if ((toneCount >= POCSAG_TONE_MIN) && ((float)toneSince > 1.6f * toneT))
+	else if ((toneCount >= POCSAG_TONE_MIN) && ((float)toneSince > 3.5f * toneT))
 	{
-		// a half wave longer than a bit: the tone has ended, the sync word starts about here
-		float wait = (float)scopeFreezeAt * toneT - (float)toneSince;
+		// a half wave of 4 bits or more after a regular tone: the 5 bit run of the sync word (0 11111 00), which starts
+		// 2 bits after the end of the preamble. A single fade (missed crossing) is only 2 bits long.
+		float wait = (float)(scopeFreezeAt - 2U) * toneT - (float)toneSince;
 
 		toneFreezeIn = (wait < 1.0f) ? 1U : (uint16_t)wait;
 		toneCount = 0U;
