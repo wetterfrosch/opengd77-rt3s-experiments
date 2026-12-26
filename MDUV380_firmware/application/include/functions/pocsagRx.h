@@ -5,11 +5,10 @@
  * the message callback for every page (address + optional numeric / alphanumeric text).
  * The same source is compiled on the host for the offline test harness.
  *
- * Decoders run in parallel (512, 1200, 2400 baud, in up to 3 variants each), so the baud rate and the
- * audio path are "wildcards": the one that finds the sync word wins. Variant A is the plain slicer.
- * B and C undo what a voice audio path does to baseband data: a high pass of about 300 Hz (low
- * frequencies missing) and a de-emphasis (corner 500 or 260 Hz). A page decoded by several of
- * them is delivered once. Polarity (inverted audio) is detected as well.
+ * Decoders run in parallel (see the table in pocsagRx.c: 512 baud with the edge matcher 'J', 1200 baud with the plain
+ * slicer 'A'), so the baud rate is a "wildcard": the one that finds the sync word wins. 'J' reads the pulse-like audio the RT3S
+ * voice path makes of 512 baud data (the HR-C6000 filter open); 'A' is a low pass with an adaptive Schmitt trigger.
+ * A page decoded by several of them is delivered once. Polarity (inverted audio) is detected as well.
  * 2400 baud has only 3.3 samples per bit at 8 kHz and is best effort.
  *
  * Codewords are BCH(31,21) + parity checked. Up to 2 bit errors are corrected in message
@@ -43,7 +42,7 @@ typedef struct
 	uint32_t ric;        // 21 bit address: 18 bit address codeword part << 3 | frame (0..7)
 	uint8_t  function;   // 0..3, the 2 function bits of the address codeword
 	uint16_t baud;       // 512, 1200 or 2400
-	char     variant;    // decoder variant that delivered the page: 'A' plain, 'B' / 'C' with audio path compensation
+	char     variant;    // decoder variant that delivered the page: 'A' plain, 'J' edge template
 	bool     numeric;    // text read as 4 bit numeric characters (function 0), else 7 bit ASCII
 	bool     inverted;   // the audio polarity was inverted
 	bool     truncated;  // more text than POCSAG_RX_TEXT_LEN - 1
