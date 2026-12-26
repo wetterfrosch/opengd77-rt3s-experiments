@@ -638,7 +638,7 @@ static void decDrawPocsagDebug(void)
 		displayPrintCore(2, (y + 1), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 		y += (FONT_SIZE_1_HEIGHT + 1);
 		// FLEX sync patterns heard on the 1600 baud channels (recognised only, not decoded), with the mode code
-		snprintf(line, sizeof(line), "FLEX %u A%04X hr:%u", (unsigned)d.flexHits, (unsigned)d.flexCode, (decHrOpen ? 1U : 0U));
+		snprintf(line, sizeof(line), "FLEX %u A%04X hr:%u t%u e%u", (unsigned)d.flexHits, (unsigned)d.flexCode, (decHrOpen ? 1U : 0U), (unsigned)d.toneMax, (unsigned)d.toneEnds);
 		displayThemeApply(((d.flexHits > 0U) ? THEME_ITEM_FG_RSSI_BAR : THEME_ITEM_FG_DECORATION), THEME_ITEM_BG);
 		displayPrintCore(2, (y + 1), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 		decFooter("1=filter 3=page 0=arm", NULL, THEME_ITEM_FG_DEFAULT);

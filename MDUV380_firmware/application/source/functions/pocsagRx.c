@@ -143,12 +143,15 @@ static uint32_t scopeHead;
 #define POCSAG_BITLOG_LEN 12U
 // Debug: end of the preamble from the audio itself (independent of a decoder that may not read the bits yet):
 // the alternating bits are a regular tone, zero crossings one bit apart; the sync word starts with a longer half wave.
-#define POCSAG_TONE_HYST  600    // |sample| the audio has to pass before a zero crossing counts
+#define POCSAG_TONE_HYST  300    // smallest |sample| the audio has to pass before a zero crossing counts (else a quarter of the tone level)
 #define POCSAG_TONE_MIN   48U    // regular zero crossings (bits) before the end of the tone counts
 static float    toneT;           // bit length in samples (average of the crossing intervals)
 static uint16_t toneSince;       // samples since the last zero crossing
 static uint8_t  toneCount;       // regular crossings in a row
 static int8_t   toneSign;
+static uint8_t  toneMax;         // debug: highest toneCount since the last publish
+static uint8_t  toneEnds;        // debug: tone ends found
+static float    toneEnv;         // tone level (peak, slowly falling)
 static uint16_t toneFreezeIn;    // samples until the scope freezes (0: not waiting)
 
 static uint8_t scopeSamples;                      // running sample counter (only while the scope is not frozen), modulo 256
@@ -808,7 +811,17 @@ static float   corrValue;                 // match of the newest samples with th
 
 static void toneTrack(int16_t raw)
 {
-	int8_t sign = (raw > POCSAG_TONE_HYST) ? 1 : ((raw < -POCSAG_TONE_HYST) ? -1 : 0);
+	float a = (float)((raw < 0) ? -(int32_t)raw : (int32_t)raw);
+	float hyst;
+	int8_t sign;
+
+	toneEnv = (a > toneEnv) ? a : (toneEnv - (toneEnv * (1.0f / 512.0f)));
+	hyst = toneEnv * 0.25f;
+	if (hyst < (float)POCSAG_TONE_HYST)
+	{
+		hyst = (float)POCSAG_TONE_HYST;
+	}
+	sign = ((float)raw > hyst) ? 1 : (((float)raw < -hyst) ? -1 : 0);
 
 	if (toneFreezeIn != 0U)
 	{
@@ -839,10 +852,18 @@ static void toneTrack(int16_t raw)
 				{
 					toneCount++;
 				}
+				if (toneCount > toneMax)
+				{
+					toneMax = (uint8_t)toneCount;
+				}
 			}
 			else if ((toneCount >= POCSAG_TONE_MIN) && (iv >= 1.6f * toneT) && (iv <= 2.6f * toneT))
 			{
 				// a missed crossing (fade) or the 2 bit run at the start of the sync word: keep counting
+			}
+			else if (toneCount >= POCSAG_TONE_MIN)
+			{
+				toneCount -= 8U; // a glitch (noise): weaken the tone, keep its period
 			}
 			else
 			{
@@ -860,6 +881,7 @@ static void toneTrack(int16_t raw)
 		float wait = (float)(scopeFreezeAt - 2U) * toneT - (float)toneSince;
 
 		toneFreezeIn = (wait < 1.0f) ? 1U : (uint16_t)wait;
+		toneEnds++;
 		toneCount = 0U;
 	}
 }
@@ -1055,6 +1077,9 @@ void pocsagRxInit(pocsagRxCallback_t cb)
 	toneCount = 0U;
 	toneSign = 0;
 	toneFreezeIn = 0U;
+	toneEnv = 0.0f;
+	toneMax = 0U;
+	toneEnds = 0U;
 	memset(bitLogPos, 0, sizeof(bitLogPos));
 	memset(bitLogVal, 0, sizeof(bitLogVal));
 	memset(bitLogHead, 0, sizeof(bitLogHead));
@@ -1106,6 +1131,9 @@ static void debugPublish(void)
 			c->goodBatches = 0U;
 		}
 	}
+	debugPublished.toneMax = toneMax;
+	debugPublished.toneEnds = toneEnds;
+	toneMax = 0U;
 	debugPublished.flexHits = flexHits;
 	debugPublished.flexCode = flexCode;
 	debugPublished.peak = dbgPeak;

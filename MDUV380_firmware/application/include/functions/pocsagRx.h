@@ -77,6 +77,8 @@ typedef struct
 	uint16_t avg;        // mean |sample| in the window: much lower than peak means rare spikes on a quiet signal
 	uint32_t duplicates; // pages decoded more than once (by several variants) and delivered once
 	uint32_t rejected;   // pages thrown away because the signal around them was too bad (noise)
+	uint8_t toneMax;     // longest regular tone (zero crossings, max 255) heard in the last window
+	uint8_t toneEnds;    // tone ends found since the start (the scope freezes after them), wraps at 255
 	uint16_t flexHits;   // FLEX sync 1 patterns seen (1600 baud channels). Not decoded, only recognised.
 	uint16_t flexCode;   // the 16 bit mode code 'A' of the last one (0x870C: 1600 baud, 2 levels)
 	pocsagRxChannelDebug_t ch[POCSAG_RX_CHANNELS];

@@ -862,6 +862,31 @@ static void testToneEnd(void)
 	CHECK((longest >= 36) && (longest <= 48), "with a fade: the window is at the sync word, longest run %d", longest);
 	pocsagRxScopeAutoPreamble(false);
 	pocsagRxScopeFreeze(false);
+
+	// 1200 baud as the radio delivers it: voice filter (high-pass), noise, a clock error and a loud signal
+	static const double hp[3] = { 0.0, 300.0, 300.0 };
+	static const double noise[3] = { 300.0, 1000.0, 2000.0 };
+	for (int k = 0; k < 3; k++)
+	{
+		channel_t rc = cleanChannel(1200.0);
+
+		rc.amplitude = 12000.0;
+		rc.hpfHz = hp[k];
+		rc.noise = noise[k];
+		rc.clockError = 0.003;
+		buildTransmission(&p, 1, -1, -1);
+		modulate(&rc);
+		pocsagRxInit(onMessage);
+		pocsagRxScopeAutoPreamble(true);
+		for (int i = 0; i < audioCount; i += 256)
+		{
+			int n = (audioCount - i) < 256 ? (audioCount - i) : 256;
+			pocsagRxProcess(&audio[i], (uint32_t)n, 1U);
+		}
+		CHECK(pocsagRxScopeState() == POCSAG_SCOPE_FROZEN, "1200 baud, high-pass %.0f Hz, noise %.0f: the scope froze", hp[k], noise[k]);
+		pocsagRxScopeAutoPreamble(false);
+		pocsagRxScopeFreeze(false);
+	}
 }
 
 // the bit log under the scope: a clean 512 baud transmission read at 15.6 samples per bit, newest first
