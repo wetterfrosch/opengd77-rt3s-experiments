@@ -21,39 +21,30 @@
 
 #define POCSAG_SYNC_ACQUIRE_ERRORS   1U   // bit errors allowed in the sync word that starts a lock
 #define POCSAG_SYNC_KEEP_ERRORS      4U   // ... in the sync words of the following batches
-#define POCSAG_SYNC_ACQUIRE_EDGE     5U   // edge channels (G, H, I): their pulses are misread now and then (field test: 4 errors in 32 bits)
+#define POCSAG_SYNC_ACQUIRE_EDGE     5U   // edge channel (J): its pulses are misread now and then (field test: 4 errors in 32 bits)
 #define POCSAG_SYNC_KEEP_EDGE        7U
 #define POCSAG_EDGE_MIN_CLEAN        5U   // clean code words (at most 1 corrected bit) of 16 that make a first batch real
 #define POCSAG_MAX_BAD_PER_BATCH     8U   // more unreadable codewords than this: noise, drop the lock
+
+#define POCSAG_VARIANT_PLAIN 0U
+#define POCSAG_VARIANT_EDGE  1U
 
 #define POCSAG_CHANNELS      POCSAG_RX_CHANNELS
 #define POCSAG_MIN_AMPLITUDE 30.0f        // half the swing below this: no signal, no edges
 #define POCSAG_DEBUG_WINDOW  4000U        // samples per debug window (0.5 s)
 #define POCSAG_DUP_WINDOW    12000U       // a page decoded again within 1.5 s by another variant is the same page
 #define POCSAG_DUP_ENTRIES   2U
-#define POCSAG_RESTORE_FC    300.0f       // variant B: corner frequency of the high pass that is undone
-#define POCSAG_RESTORE_FC_D  600.0f       // variant D: a steeper high pass (the first field tests showed a pulse-like signal), no de-emphasis
-#define POCSAG_RESTORE_FC_E  1000.0f      // variant E: pulse-like signal, 1 kHz high pass undone, no de-emphasis
-#define POCSAG_RESTORE_FC_F  2000.0f      // variant F: 2 kHz
-#define POCSAG_RESTORE_LEAK  0.9995f      // ... leaky, so noise and DC offsets cannot run away
-#define POCSAG_SCHMITT_B     0.15f        // variants B / C: a lower Schmitt threshold (restored signal, short bits)
-#define POCSAG_EMPH_FC_B     500.0f       // variant B: de-emphasis corner that is undone
-#define POCSAG_EMPH_FC_C     260.0f       // variant C
-#define POCSAG_EDGE_FRACTION 0.60f        // variant G: a pulse is a sample above this fraction of the recent peak
-#define POCSAG_EDGE_FRACTION_H 0.72f      // variant H: stricter (ringing after a pulse can fake an edge)
-#define POCSAG_EDGE_FRACTION_I 0.84f      // variant I: stricter still
-#define POCSAG_EDGE_HOLD     6U           // ... and the following samples are ignored (ringing)
-#define POCSAG_EDGE_ENV_TC_S 0.2f         // decay of the peak tracker
-#define POCSAG_EDGE_MIN      150.0f       // below this peak there is no signal
 // variant J: the audio is compared with the shape of one bit edge measured on the radio (a down-up pulse, 17 samples, ringing included).
 // The sign of the match is the direction of the edge; the narrow spikes in the middle of a bit match badly and are ignored
 // once the clock is locked.
+#define POCSAG_CORR_ENV_TC_S 0.2f         // decay of the peak tracker of the match
 #define POCSAG_CORR_LEN      17U
 #define POCSAG_CORR_FRACTION 0.60f
 #define POCSAG_CORR_HOLD     8U           // samples after an edge that are ignored (the sidelobes of the match)
 #define POCSAG_CORR_MIN      3000.0f      // below this peak of the match there is no signal
 #define POCSAG_CORR_GATE     0.35f        // locked: an edge must come within this part of a bit around the bit boundary
 #define POCSAG_SCHMITT       0.30f        // fraction of the amplitude around the middle where the Schmitt trigger flips
+#define POCSAG_SCHMITT_EDGE  0.15f        // variant J: the match is already a clean +-1 signal, a lower threshold
 #define POCSAG_SCHMITT_2400  0.10f        // 2400 baud: a single bit is 3.3 samples wide and only reaches a fraction of the swing
 #define POCSAG_TRACK_TC_S    0.25f        // hi / lo tracker decay
 #define POCSAG_PLL_GAIN      0.12f
@@ -78,14 +69,10 @@ typedef struct
 	bool     level;       // Schmitt trigger output
 	float    schmitt;
 	char     variantChar;
-	bool     restore;     // variants B / C: undo the high pass
-	bool     edgeMode;    // variant G: the signal is pulses at the bit edges, the sign of the last pulse is the level
-	bool     corrMode;    // variant J: ... found by matching the shape of an edge
-	float    emphK;       // variants B / C: undo the de-emphasis (0: off)
-	float    emphPrev;
-	float    restoreGain; // 1 + 2 pi fc / fs
-	float    restoreX;    // restored sample
-	float    restoreY;    // previous input sample
+	bool     edgeMode;    // variant J: the signal is pulses at the bit edges (found by matching the shape of an edge), the sign of the last pulse is the level
+	float    edgePeak;    // J: peak of |match|
+	float    edgeLevel;   // J: held level (+-1)
+	uint8_t  edgeHold;    // J: samples left to ignore after an edge (the sidelobes of the match)
 
 	// debug counters
 	uint16_t dbgEdges;
@@ -762,7 +749,7 @@ static void channelInit(pocsagChannel_t *c, uint16_t baud, uint32_t variant)
 
 	memset(c, 0, sizeof(*c));
 	c->baud = baud;
-	c->variantChar = (variant == 8U) ? 'J' : (char)('A' + variant);
+	c->variantChar = (variant == POCSAG_VARIANT_EDGE) ? 'J' : 'A';
 	c->dbgSyncDist = 32U;
 	c->phaseInc = (float)baud / (float)POCSAG_RX_SAMPLE_RATE;
 	// one pole low pass, a = 1 - exp(-2 pi fc / fs), exp() avoided: 1 - e^-x ~ x / (1 + x) is close enough here
@@ -771,32 +758,11 @@ static void channelInit(pocsagChannel_t *c, uint16_t baud, uint32_t variant)
 		c->lpAlpha = x / (1.0f + x);
 	}
 	c->schmitt = (baud >= 1600U) ? POCSAG_SCHMITT_2400 : POCSAG_SCHMITT;
-	if (variant >= 1U)
-	{
-		// B / C: undo a high pass and a de-emphasis with inverse filters, slice with a lower threshold
-		float emphFc = (variant == 1U) ? POCSAG_EMPH_FC_B : POCSAG_EMPH_FC_C;
-		float hpFc = (variant == 3U) ? POCSAG_RESTORE_FC_D : POCSAG_RESTORE_FC;
-
-		if (variant == 4U)
-		{
-			hpFc = POCSAG_RESTORE_FC_E;
-		}
-		else if (variant == 5U)
-		{
-			hpFc = POCSAG_RESTORE_FC_F;
-		}
-
-		c->restore = true;
-		c->emphK = (variant >= 3U) ? 0.0f : ((float)POCSAG_RX_SAMPLE_RATE / (6.2831853f * emphFc));
-		c->restoreGain = 1.0f + (6.2831853f * hpFc / (float)POCSAG_RX_SAMPLE_RATE);
-		c->schmitt = (baud >= 1600U) ? POCSAG_SCHMITT_2400 : POCSAG_SCHMITT_B;
-	}
-	if (variant >= 6U)
+	if (variant == POCSAG_VARIANT_EDGE)
 	{
 		c->edgeMode = true;
-		c->restoreX = -1.0f;
-		c->corrMode = (variant == 8U);
-		c->restoreGain = (variant == 8U) ? POCSAG_CORR_FRACTION : ((variant == 7U) ? POCSAG_EDGE_FRACTION_H : POCSAG_EDGE_FRACTION);
+		c->edgeLevel = -1.0f;
+		c->schmitt = (baud >= 1600U) ? POCSAG_SCHMITT_2400 : POCSAG_SCHMITT_EDGE;
 	}
 	c->state = CH_SEARCH;
 }
@@ -910,65 +876,45 @@ static void channelSample(pocsagChannel_t *c, float x)
 
 	if (c->edgeMode)
 	{
-		// restoreY: peak of |x|, emphPrev: samples left to ignore, restoreX: held level (+-1)
+		// J: x is the match of the audio with the shape of an edge; its sign is the direction of the edge
 		float a;
 		float thr;
-		float minPeak = POCSAG_EDGE_MIN;
 		bool  allowed = true;
 
-		if (c->corrMode)
+		x = corrValue;
+		if (c->state != CH_SEARCH)
 		{
-			x = corrValue;
-			minPeak = POCSAG_CORR_MIN;
-			if (c->state != CH_SEARCH)
-			{
-				// locked: edges only near the bit boundary (phase 0), not the spikes in the middle of a bit
-				allowed = ((c->phase < POCSAG_CORR_GATE) || (c->phase > (1.0f - POCSAG_CORR_GATE)));
-			}
+			// locked: edges only near the bit boundary (phase 0), not the spikes in the middle of a bit
+			allowed = ((c->phase < POCSAG_CORR_GATE) || (c->phase > (1.0f - POCSAG_CORR_GATE)));
 		}
 		a = (x < 0.0f) ? -x : x;
-		if (a > c->restoreY)
+		if (a > c->edgePeak)
 		{
-			c->restoreY = a;
+			c->edgePeak = a;
 		}
 		else
 		{
-			c->restoreY -= c->restoreY / (POCSAG_EDGE_ENV_TC_S * (float)POCSAG_RX_SAMPLE_RATE);
+			c->edgePeak -= c->edgePeak / (POCSAG_CORR_ENV_TC_S * (float)POCSAG_RX_SAMPLE_RATE);
 		}
-		thr = c->restoreGain * c->restoreY;
-		if (c->emphPrev > 0.5f)
+		thr = POCSAG_CORR_FRACTION * c->edgePeak;
+		if (c->edgeHold != 0U)
 		{
-			c->emphPrev -= 1.0f;
+			c->edgeHold--;
 		}
-		else if ((c->restoreY >= minPeak) && allowed)
+		else if ((c->edgePeak >= POCSAG_CORR_MIN) && allowed)
 		{
-			if ((x > thr) && (c->restoreX < 0.0f))
+			if ((x > thr) && (c->edgeLevel < 0.0f))
 			{
-				c->restoreX = 1.0f;
-				c->emphPrev = (float)(c->corrMode ? POCSAG_CORR_HOLD : POCSAG_EDGE_HOLD);
+				c->edgeLevel = 1.0f;
+				c->edgeHold = POCSAG_CORR_HOLD;
 			}
-			else if ((x < -thr) && (c->restoreX > 0.0f))
+			else if ((x < -thr) && (c->edgeLevel > 0.0f))
 			{
-				c->restoreX = -1.0f;
-				c->emphPrev = (float)(c->corrMode ? POCSAG_CORR_HOLD : POCSAG_EDGE_HOLD);
+				c->edgeLevel = -1.0f;
+				c->edgeHold = POCSAG_CORR_HOLD;
 			}
 		}
-		x = (c->restoreY >= minPeak) ? (1000.0f * c->restoreX) : 0.0f;
-	}
-	else if (c->restore)
-	{
-		// y[n] = a (y[n-1] + x[n] - x[n-1])  ->  x[n] = x[n-1] + y[n] / a - y[n-1], with a leak
-		float restored = (POCSAG_RESTORE_LEAK * c->restoreX) + (c->restoreGain * x) - c->restoreY;
-
-		c->restoreY = x;
-		c->restoreX = restored;
-		x = restored;
-
-		// de-emphasis H = 1 / (1 + s tau): the inverse 1 + s tau is a differentiator added to the signal
-		float emphasised = x + (c->emphK * (x - c->emphPrev));
-
-		c->emphPrev = x;
-		x = emphasised;
+		x = (c->edgePeak >= POCSAG_CORR_MIN) ? (1000.0f * c->edgeLevel) : 0.0f;
 	}
 
 	c->lp += c->lpAlpha * (x - c->lp);
@@ -1041,24 +987,23 @@ static void channelSample(pocsagChannel_t *c, float x)
 
 void pocsagRxInit(pocsagRxCallback_t cb)
 {
-	// The wildcard table: baud rate and audio path compensation.
-	//   0 'A' plain   1 'B' high pass + de-emphasis 500 Hz undone   2 'C' high pass + de-emphasis 260 Hz undone
-	//   3 'D' high pass 600 Hz undone   4 'E' high pass 1 kHz undone   5 'F' 2 kHz (no de-emphasis)   6 'G' / 7 'H' pulse at every edge (two thresholds)   8 'J' match with the shape of an edge
-	// 512 baud survives the voice path well (long bits), the faster ones need the compensation.
+	// The wildcard table: baud rate and decoder variant.
+	//   POCSAG_VARIANT_PLAIN 'A': low pass, adaptive Schmitt trigger   POCSAG_VARIANT_EDGE 'J': match with the shape of an edge
+	// 512 baud survives the voice path well (long bits, the edges are far apart), the faster ones do not.
 	// One channel only in the firmware: every channel costs about 200 bytes of the scarce RAM. The others stay in the code for experiments.
 	memset(corrHist, 0, sizeof(corrHist));
 	corrValue = 0.0f;
 	static const struct { uint16_t baud; uint8_t variant; } table[POCSAG_CHANNELS] =
 	{
 #ifdef POCSAG_RX_TEST_TABLE
-		{ 512U, 0U }, { 512U, 2U }, { 512U, 6U }, { 512U, 8U },
-		{ 1200U, 0U }, { 1200U, 1U },
-		{ 1600U, 0U }, { 1600U, 2U } // FLEX: only the sync pattern is looked for
+		{ 512U, POCSAG_VARIANT_PLAIN }, { 512U, POCSAG_VARIANT_EDGE },
+		{ 1200U, POCSAG_VARIANT_PLAIN }, { 1200U, POCSAG_VARIANT_EDGE },
+		{ 1600U, POCSAG_VARIANT_PLAIN } // FLEX: only the sync pattern is looked for
 #else
 		// Both rates are tried at the same time. 512 baud: edge matching 'J' (it reads the audio of the RT3S with the
 		// HR-C6000 filter open, see POCSAG_CORR_*, and is cut for 15.6 samples per bit). 1200 baud (DAPNET): the plain
 		// slicer 'A'. FLEX (1600 baud, sync only) is left out: RAM.
-		{ 512U, 8U }, { 1200U, 0U }
+		{ 512U, POCSAG_VARIANT_EDGE }, { 1200U, POCSAG_VARIANT_PLAIN }
 #endif
 	};
 

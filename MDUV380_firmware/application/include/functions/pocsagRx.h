@@ -28,7 +28,7 @@
 #define POCSAG_RX_SAMPLE_RATE  8000U
 #define POCSAG_RX_TEXT_LEN     64U   // characters kept per page + NUL, longer pages are truncated
 #ifdef POCSAG_RX_TEST_TABLE
-#define POCSAG_RX_CHANNELS     8U    // host tests: all variants
+#define POCSAG_RX_CHANNELS     5U    // host tests: both variants at 512 and 1200 baud, FLEX
 #else
 #define POCSAG_RX_CHANNELS     2U    // decoders in parallel, see the table in pocsagRx.c (every one keeps a page buffer: RAM)
 #endif

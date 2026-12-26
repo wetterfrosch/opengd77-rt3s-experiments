@@ -624,32 +624,6 @@ static void testHostileChannel(double baud, double hpf, double noise, double dc,
 	CHECK(ok >= runs - 1, "decoded %d of %d runs", ok, runs);
 }
 
-// Pulses at the bit edges: the radio's voice path with the HR-C6000 filter open (high pass of a few kHz)
-static void testPulseChannel(double hpf)
-{
-	static const page_t p = { 1048575U, 3, false, "Pulses at the bit edges" };
-	channel_t ch = cleanChannel(512.0);
-	int ok = 0;
-
-	printf("512 baud pulses: HPF %.0f Hz\n", hpf);
-	ch.noise = 300.0;
-	ch.hpfHz = hpf;
-	ch.clockError = 0.002;
-	buildTransmission(&p, 1, -1, -1);
-	for (int r = 0; r < 6; r++)
-	{
-		rngState = 4000U + (uint32_t)r * 7919U;
-		modulate(&ch);
-		runDecoder(1U);
-		if ((rxCount == 1) && (strcmp(rx[0].text, p.text) == 0))
-		{
-			ok++;
-		}
-	}
-	CHECK(ok >= 5, "decoded %d of 6 runs", ok);
-}
-
-
 // the measured edge pulse of the RT3S (filter open), noise like on the radio, and spikes in the middle of a bit
 static void testEdgeShape(double noise, double spike)
 {
@@ -761,7 +735,7 @@ static void testPreambleAt1200(void)
 	CHECK(pocsagRxScopeState() == POCSAG_SCOPE_FROZEN, "1200 baud: the scope froze at the end of the preamble");
 	pocsagRxScopeAutoPreamble(false);
 	pocsagRxScopeFreeze(false);
-	uint8_t n = pocsagRxPreambleSnapshot(4U, &lo, &hi);
+	uint8_t n = pocsagRxPreambleSnapshot(2U, &lo, &hi);
 	uint64_t v = ((uint64_t)hi << 32) | lo;
 	CHECK(n >= 1U, "1200 baud: a snapshot was taken");
 	CHECK((uint32_t)((v >> 9) & 0xFFFFFFFFULL) == 0x7CD215D8U, "1200 baud: sync word found in the snapshot: %08X", (unsigned)((v >> 9) & 0xFFFFFFFFULL));
@@ -1062,7 +1036,6 @@ int main(void)
 	testHostileChannel(512.0, 300.0, 500.0, 0.0, 0.002, false);
 	testHostileChannel(512.0, 500.0, 500.0, 300.0, -0.002, true);
 	testHostileChannel(1200.0, 300.0, 500.0, 0.0, 0.002, false);
-	testPulseChannel(2500.0);
 	testEdgeShape(800.0, 0.0);
 	testEdgeShape(1500.0, 9000.0);
 	testScopeAutoPreamble();
