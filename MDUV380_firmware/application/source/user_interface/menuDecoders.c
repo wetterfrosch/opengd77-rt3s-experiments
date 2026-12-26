@@ -15,6 +15,7 @@
 #include "user_interface/uiGlobals.h"
 #include "functions/trx.h"
 #include "interfaces/hr-c6000_spi.h"
+#include "hardware/AT1846S.h"
 #include "user_interface/menuSystem.h"
 #include "user_interface/uiUtilities.h"
 #include "user_interface/uiLocalisation.h"
@@ -592,6 +593,24 @@ static void decHrFilterSet(bool open)
 	}
 }
 
+// AT1846S register 0x58 (voice filters): 0xBC85 is the FM setting of the firmware (high and low pass on), 0x9CDD the DMR
+// setting (all filters off). Test: the filters of the chip ring at 300..450 Hz and smear the 1200 baud data.
+#define DEC_AT_FILTER_FM_H   0xBCU
+#define DEC_AT_FILTER_FM_L   0x85U
+#define DEC_AT_FILTER_OFF_H  0x9CU
+#define DEC_AT_FILTER_OFF_L  0xDDU
+static bool decAtOff;                // register currently 0x9CDD
+static bool decAtWanted = true;      // key 7 in the debug view
+
+static void decAtFilterSet(bool off)
+{
+	if (off != decAtOff)
+	{
+		(void)radioWriteReg2byte(0x58, (off ? DEC_AT_FILTER_OFF_H : DEC_AT_FILTER_FM_H), (off ? DEC_AT_FILTER_OFF_L : DEC_AT_FILTER_FM_L));
+		decAtOff = off;
+	}
+}
+
 static void decDrawPocsagDebug(void)
 {
 	pocsagRxDebug_t d;
@@ -638,10 +657,10 @@ static void decDrawPocsagDebug(void)
 		displayPrintCore(2, (y + 1), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
 		y += (FONT_SIZE_1_HEIGHT + 1);
 		// FLEX sync patterns heard on the 1600 baud channels (recognised only, not decoded), with the mode code
-		snprintf(line, sizeof(line), "FLEX %u A%04X hr:%u t%u e%u", (unsigned)d.flexHits, (unsigned)d.flexCode, (decHrOpen ? 1U : 0U), (unsigned)d.toneMax, (unsigned)d.toneEnds);
+		snprintf(line, sizeof(line), "FLEX %u A%04X hr:%u at:%u t%u", (unsigned)d.flexHits, (unsigned)d.flexCode, (decHrOpen ? 1U : 0U), (decAtOff ? 1U : 0U), (unsigned)d.toneMax);
 		displayThemeApply(((d.flexHits > 0U) ? THEME_ITEM_FG_RSSI_BAR : THEME_ITEM_FG_DECORATION), THEME_ITEM_BG);
 		displayPrintCore(2, (y + 1), line, FONT_SIZE_1, TEXT_ALIGN_LEFT, false);
-		decFooter("1=filter 3=page 0=arm", NULL, THEME_ITEM_FG_DEFAULT);
+		decFooter("1/7=filter 3=page 0=arm", NULL, THEME_ITEM_FG_DEFAULT);
 	}
 	else if (decDbgPage == 1U)
 	{
@@ -867,6 +886,11 @@ static bool decDbgKey(uiEvent_t *ev)
 	if (KEYCHECK_SHORTUP(ev->keys, KEY_1))
 	{
 		decHrWanted = !decHrWanted; // test: audio filter open / normal
+		return true;
+	}
+	if (KEYCHECK_SHORTUP(ev->keys, KEY_7))
+	{
+		decAtWanted = !decAtWanted; // test: AT1846S filters off / on
 		return true;
 	}
 	if (KEYCHECK_SHORTUP(ev->keys, KEY_0))
@@ -1200,6 +1224,7 @@ static void decUpdate(uint32_t now)
 	}
 
 	decHrFilterSet((decView == DEC_VIEW_POCSAG) && decHrWanted && (trxGetMode() == RADIO_MODE_ANALOG));
+	decAtFilterSet((decView == DEC_VIEW_POCSAG) && decAtWanted && (trxGetMode() == RADIO_MODE_ANALOG));
 	pocsagRxScopeAutoPreamble((decView == DEC_VIEW_POCSAG) && decDbgOn && ((decDbgPage == 1U) || (decDbgPage == 3U)));
 	pocsagRxScopeFreezeAfter((decDbgPage == 3U) ? (uint8_t)(11U + (10U * decRawWindow)) : 11U);
 
@@ -1306,6 +1331,7 @@ static void decExitCallback(void *data)
 	uiTextEditStop();
 #endif
 	decHrFilterSet(false);
+	decAtFilterSet(false);
 	pocsagRxScopeAutoPreamble(false);
 	aprsRxSetMonitor(false);
 }
@@ -1317,6 +1343,8 @@ menuStatus_t menuDecoders(uiEvent_t *ev, bool isFirstRun)
 		menuDataGlobal.numItems = 0;
 		decHrOpen = false;
 		decHrWanted = true;
+		decAtOff = false;
+		decAtWanted = true;
 		decDbgOn = false;
 		decPocsagDetail = false;
 		decPocsagHex = false;
