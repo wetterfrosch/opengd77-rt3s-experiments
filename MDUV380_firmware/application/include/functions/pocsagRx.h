@@ -25,6 +25,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// 1: scope, bit log, preamble snapshots and tone tracker for the debug view (about 250 bytes of RAM); 0: decoder only
+#ifndef POCSAG_RX_DEBUG
+#define POCSAG_RX_DEBUG        1
+#endif
 #define POCSAG_RX_SAMPLE_RATE  8000U
 #define POCSAG_RX_TEXT_LEN     64U   // characters kept per page + NUL, longer pages are truncated
 #ifdef POCSAG_RX_TEST_TABLE

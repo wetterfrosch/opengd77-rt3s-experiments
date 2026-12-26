@@ -88,8 +88,10 @@ typedef struct
 
 	uint32_t shift;       // last 32 bits (raw polarity)
 	uint32_t shiftHi;     // the 32 bits before (FLEX channels look at 64)
+#if POCSAG_RX_DEBUG
 	uint32_t histLo;      // debug: the last 64 sliced bits, never cleared by the state machine
 	uint32_t histHi;
+#endif
 	chState_t state;
 	bool     inverted;
 	uint8_t  bitCount;
@@ -110,47 +112,10 @@ typedef struct
 
 static pocsagChannel_t channels[POCSAG_CHANNELS];
 
-// Debug: the end of a preamble. When channel 0 has sliced at least 32 alternating bits and then two equal ones in a
-// row, the bits that follow are the sync word. 40 bits later every channel's last 64 bits are kept.
-#define POCSAG_PRE_MIN_ALT   32U
-#define POCSAG_PRE_AFTER     40U
-static uint8_t preAlt[POCSAG_CHANNELS];
-static uint8_t preCount[POCSAG_CHANNELS]; // bits since the end of the preamble (0: not counting); every channel looks for it in its own bits
-static uint8_t preSnapshots;
-static volatile uint8_t scopeFreezeAt = 11U; // bits after the end of the preamble (11, 21, 31, 41)
-static volatile bool scopeAutoPre;   // freeze the scope 10 bits after the end of a preamble (scope page)
-static uint32_t preSnap[POCSAG_CHANNELS][2];
-static bool prePrev[POCSAG_CHANNELS];
 static pocsagRxCallback_t callback;
 static pocsagRxStats_t stats;
 static pocsagRxDebug_t debugPublished;
 static uint32_t sampleClock;
-static int8_t scopeRing[POCSAG_RX_SCOPE_LEN]; // raw / 192, clamped to +-24384: RAM is tight
-static uint32_t scopeHead;
-#define POCSAG_BITLOG_LEN 12U
-// Debug: end of the preamble from the audio itself (independent of a decoder that may not read the bits yet):
-// the alternating bits are a regular tone, zero crossings one bit apart; the sync word starts with a longer half wave.
-#define POCSAG_TONE_HYST  300    // smallest |sample| the audio has to pass before a zero crossing counts (else a quarter of the tone level)
-#define POCSAG_TONE_MIN   48U    // regular zero crossings (bits) before the end of the tone counts
-static float    toneT;           // bit length in samples (average of the crossing intervals)
-static uint16_t toneSince;       // samples since the last zero crossing
-static uint8_t  toneCount;       // regular crossings in a row
-static int8_t   toneSign;
-static uint8_t  toneMax;         // debug: highest toneCount since the last publish
-static uint8_t  toneEnds;        // debug: tone ends found
-static float    toneEnv;         // tone level (peak, slowly falling)
-static uint16_t toneFreezeIn;    // samples until the scope freezes (0: not waiting)
-
-static uint8_t scopeSamples;                      // running sample counter (only while the scope is not frozen), modulo 256
-static uint8_t bitLogPos[POCSAG_CHANNELS][POCSAG_BITLOG_LEN]; // scopeSamples when a bit was decided (mid bit)
-static uint16_t bitLogVal[POCSAG_CHANNELS];
-static uint8_t bitLogHead[POCSAG_CHANNELS];
-static uint8_t bitLogCount[POCSAG_CHANNELS];
-static volatile uint8_t scopeMode;   // POCSAG_SCOPE_LIVE / ARMED / CAPTURING / FROZEN
-static uint32_t scopeFill;
-#define POCSAG_SCOPE_TRIGGER  300U    // default |sample| that starts a triggered capture (UP / DOWN in the debug view)
-#define POCSAG_SCOPE_AFTER    140U    // samples kept after the trigger (20 before it)
-static uint16_t scopeTrigger = POCSAG_SCOPE_TRIGGER;
 static uint32_t dbgWindowCount;
 static uint16_t dbgPeak;
 static int32_t dbgSum;
@@ -564,7 +529,177 @@ static void flexBit(pocsagChannel_t *c, bool bit)
 	}
 }
 
-static void channelBit(pocsagChannel_t *c, bool bit)
+// ---------------------------------------------------------------------------------------------------------------------
+// Debug view support (scope, bit log, preamble snapshots, tone tracker). Compiled out with POCSAG_RX_DEBUG 0: the decoder
+// itself does not need any of it, the hooks dbgInit / dbgOnSample / dbgOnBit / dbgPublish then vanish.
+// ---------------------------------------------------------------------------------------------------------------------
+#if POCSAG_RX_DEBUG
+// Debug: the end of a preamble. When channel 0 has sliced at least 32 alternating bits and then two equal ones in a
+// row, the bits that follow are the sync word. 40 bits later every channel's last 64 bits are kept.
+#define POCSAG_PRE_MIN_ALT   32U
+#define POCSAG_PRE_AFTER     40U
+static uint8_t preAlt[POCSAG_CHANNELS];
+static uint8_t preCount[POCSAG_CHANNELS]; // bits since the end of the preamble (0: not counting); every channel looks for it in its own bits
+static uint8_t preSnapshots;
+static volatile uint8_t scopeFreezeAt = 11U; // bits after the end of the preamble (11, 21, 31, 41)
+static volatile bool scopeAutoPre;   // freeze the scope 10 bits after the end of a preamble (scope page)
+static uint32_t preSnap[POCSAG_CHANNELS][2];
+static bool prePrev[POCSAG_CHANNELS];
+static int8_t scopeRing[POCSAG_RX_SCOPE_LEN]; // raw / 192, clamped to +-24384: RAM is tight
+static uint32_t scopeHead;
+#define POCSAG_BITLOG_LEN 12U
+// Debug: end of the preamble from the audio itself (independent of a decoder that may not read the bits yet):
+// the alternating bits are a regular tone, zero crossings one bit apart; the sync word starts with a longer half wave.
+#define POCSAG_TONE_HYST  300    // smallest |sample| the audio has to pass before a zero crossing counts (else a quarter of the tone level)
+#define POCSAG_TONE_MIN   48U    // regular zero crossings (bits) before the end of the tone counts
+static float    toneT;           // bit length in samples (average of the crossing intervals)
+static uint16_t toneSince;       // samples since the last zero crossing
+static uint8_t  toneCount;       // regular crossings in a row
+static int8_t   toneSign;
+static uint8_t  toneMax;         // debug: highest toneCount since the last publish
+static uint8_t  toneEnds;        // debug: tone ends found
+static float    toneEnv;         // tone level (peak, slowly falling)
+static uint16_t toneFreezeIn;    // samples until the scope freezes (0: not waiting)
+
+static uint8_t scopeSamples;                      // running sample counter (only while the scope is not frozen), modulo 256
+static uint8_t bitLogPos[POCSAG_CHANNELS][POCSAG_BITLOG_LEN]; // scopeSamples when a bit was decided (mid bit)
+static uint16_t bitLogVal[POCSAG_CHANNELS];
+static uint8_t bitLogHead[POCSAG_CHANNELS];
+static uint8_t bitLogCount[POCSAG_CHANNELS];
+static volatile uint8_t scopeMode;   // POCSAG_SCOPE_LIVE / ARMED / CAPTURING / FROZEN
+static uint32_t scopeFill;
+#define POCSAG_SCOPE_TRIGGER  300U    // default |sample| that starts a triggered capture (UP / DOWN in the debug view)
+#define POCSAG_SCOPE_AFTER    140U    // samples kept after the trigger (20 before it)
+static uint16_t scopeTrigger = POCSAG_SCOPE_TRIGGER;
+
+static void toneTrack(int16_t raw)
+{
+	float a = (float)((raw < 0) ? -(int32_t)raw : (int32_t)raw);
+	float hyst;
+	int8_t sign;
+
+	toneEnv = (a > toneEnv) ? a : (toneEnv - (toneEnv * (1.0f / 512.0f)));
+	hyst = toneEnv * 0.25f;
+	if (hyst < (float)POCSAG_TONE_HYST)
+	{
+		hyst = (float)POCSAG_TONE_HYST;
+	}
+	sign = ((float)raw > hyst) ? 1 : (((float)raw < -hyst) ? -1 : 0);
+
+	if (toneFreezeIn != 0U)
+	{
+		if ((--toneFreezeIn == 0U) && scopeAutoPre && (scopeMode == POCSAG_SCOPE_LIVE))
+		{
+			scopeMode = POCSAG_SCOPE_FROZEN; // the window shows the sync word
+		}
+		if (toneFreezeIn == 0U)
+		{
+			toneSince = 0U;
+		}
+		return;
+	}
+	if (toneSince < 60000U)
+	{
+		toneSince++;
+	}
+	if ((sign != 0) && (sign != toneSign))
+	{
+		if (toneSign != 0)
+		{
+			float iv = (float)toneSince;
+
+			if ((toneCount != 0U) && (iv > 0.7f * toneT) && (iv < 1.3f * toneT))
+			{
+				toneT += 0.15f * (iv - toneT);
+				if (toneCount < 255U)
+				{
+					toneCount++;
+				}
+				if (toneCount > toneMax)
+				{
+					toneMax = (uint8_t)toneCount;
+				}
+			}
+			else if ((toneCount >= POCSAG_TONE_MIN) && (iv >= 1.6f * toneT) && (iv <= 2.6f * toneT))
+			{
+				// a missed crossing (fade) or the 2 bit run at the start of the sync word: keep counting
+			}
+			else if (toneCount >= POCSAG_TONE_MIN)
+			{
+				toneCount -= 8U; // a glitch (noise): weaken the tone, keep its period
+			}
+			else
+			{
+				toneT = iv;
+				toneCount = ((iv >= 3.0f) && (iv <= 20.0f)) ? 1U : 0U;
+			}
+		}
+		toneSign = sign;
+		toneSince = 0U;
+	}
+	else if ((toneCount >= POCSAG_TONE_MIN) && ((float)toneSince > 3.5f * toneT))
+	{
+		// a half wave of 4 bits or more after a regular tone: the 5 bit run of the sync word (0 11111 00), which starts
+		// 2 bits after the end of the preamble. A single fade (missed crossing) is only 2 bits long.
+		float wait = (float)(scopeFreezeAt - 2U) * toneT - (float)toneSince;
+
+		toneFreezeIn = (wait < 1.0f) ? 1U : (uint16_t)wait;
+		toneEnds++;
+		toneCount = 0U;
+	}
+}
+
+static void dbgInit(void)
+{
+	memset(preAlt, 0, sizeof(preAlt));
+	memset(preCount, 0, sizeof(preCount));
+	memset(prePrev, 0, sizeof(prePrev));
+	scopeSamples = 0U;
+	scopeFill = 0U;
+	scopeAutoPre = false;
+	scopeFreezeAt = 11U;
+	toneT = 0.0f;
+	toneSince = 0U;
+	toneCount = 0U;
+	toneSign = 0;
+	toneFreezeIn = 0U;
+	toneEnv = 0.0f;
+	toneMax = 0U;
+	toneEnds = 0U;
+	memset(bitLogPos, 0, sizeof(bitLogPos));
+	memset(bitLogVal, 0, sizeof(bitLogVal));
+	memset(bitLogHead, 0, sizeof(bitLogHead));
+	memset(bitLogCount, 0, sizeof(bitLogCount));
+	preSnapshots = 0U;
+	memset(preSnap, 0, sizeof(preSnap));
+	memset(scopeRing, 0, sizeof(scopeRing));
+	scopeHead = 0U;
+	scopeMode = POCSAG_SCOPE_LIVE;
+	scopeTrigger = POCSAG_SCOPE_TRIGGER;
+}
+
+static void dbgOnSample(int16_t raw, uint16_t a)
+{
+	if (scopeMode != POCSAG_SCOPE_FROZEN)
+	{
+		scopeRing[scopeHead] = (int8_t)((raw > 24383) ? 127 : ((raw < -24384) ? -127 : (raw / 192)));
+		scopeHead = ((scopeHead + 1U) % POCSAG_RX_SCOPE_LEN);
+		scopeSamples++;
+		if ((scopeMode == POCSAG_SCOPE_ARMED) && (a > scopeTrigger))
+		{
+			scopeMode = POCSAG_SCOPE_CAPTURING;
+			scopeFill = 0U;
+		}
+		else if ((scopeMode == POCSAG_SCOPE_CAPTURING) && (++scopeFill >= POCSAG_SCOPE_AFTER))
+		{
+			scopeMode = POCSAG_SCOPE_FROZEN;
+		}
+	}
+
+	toneTrack(raw);
+}
+
+static void dbgOnBit(pocsagChannel_t *c, bool bit)
 {
 	c->histHi = (c->histHi << 1) | (c->histLo >> 31);
 	c->histLo = (c->histLo << 1) | (bit ? 1UL : 0UL);
@@ -595,7 +730,7 @@ static void channelBit(pocsagChannel_t *c, bool bit)
 					preCount[pn] = 0U;
 					preAlt[pn] = 0U;
 					prePrev[pn] = bit;
-					goto preDone;
+					return;
 				}
 			}
 			if ((++preCount[pn] == scopeFreezeAt) && scopeAutoPre && (scopeMode == POCSAG_SCOPE_LIVE))
@@ -630,7 +765,24 @@ static void channelBit(pocsagChannel_t *c, bool bit)
 		}
 		prePrev[pn] = bit;
 	}
-preDone:
+}
+
+static void dbgPublish(void)
+{
+	debugPublished.toneMax = toneMax;
+	debugPublished.toneEnds = toneEnds;
+	toneMax = 0U;
+}
+#else
+#define dbgInit()            ((void)0)
+#define dbgOnSample(raw, a)  ((void)0)
+#define dbgOnBit(c, bit)     ((void)0)
+#define dbgPublish()         ((void)0)
+#endif
+
+static void channelBit(pocsagChannel_t *c, bool bit)
+{
+	dbgOnBit(c, bit);
 	if (c->baud == 1600U)
 	{
 		flexBit(c, bit);
@@ -774,83 +926,6 @@ static const float corrTemplate[POCSAG_CORR_LEN] =
 };
 static int16_t corrHist[POCSAG_CORR_LEN]; // the last samples, oldest first
 static float   corrValue;                 // match of the newest samples with the template (about 8 samples late)
-
-static void toneTrack(int16_t raw)
-{
-	float a = (float)((raw < 0) ? -(int32_t)raw : (int32_t)raw);
-	float hyst;
-	int8_t sign;
-
-	toneEnv = (a > toneEnv) ? a : (toneEnv - (toneEnv * (1.0f / 512.0f)));
-	hyst = toneEnv * 0.25f;
-	if (hyst < (float)POCSAG_TONE_HYST)
-	{
-		hyst = (float)POCSAG_TONE_HYST;
-	}
-	sign = ((float)raw > hyst) ? 1 : (((float)raw < -hyst) ? -1 : 0);
-
-	if (toneFreezeIn != 0U)
-	{
-		if ((--toneFreezeIn == 0U) && scopeAutoPre && (scopeMode == POCSAG_SCOPE_LIVE))
-		{
-			scopeMode = POCSAG_SCOPE_FROZEN; // the window shows the sync word
-		}
-		if (toneFreezeIn == 0U)
-		{
-			toneSince = 0U;
-		}
-		return;
-	}
-	if (toneSince < 60000U)
-	{
-		toneSince++;
-	}
-	if ((sign != 0) && (sign != toneSign))
-	{
-		if (toneSign != 0)
-		{
-			float iv = (float)toneSince;
-
-			if ((toneCount != 0U) && (iv > 0.7f * toneT) && (iv < 1.3f * toneT))
-			{
-				toneT += 0.15f * (iv - toneT);
-				if (toneCount < 255U)
-				{
-					toneCount++;
-				}
-				if (toneCount > toneMax)
-				{
-					toneMax = (uint8_t)toneCount;
-				}
-			}
-			else if ((toneCount >= POCSAG_TONE_MIN) && (iv >= 1.6f * toneT) && (iv <= 2.6f * toneT))
-			{
-				// a missed crossing (fade) or the 2 bit run at the start of the sync word: keep counting
-			}
-			else if (toneCount >= POCSAG_TONE_MIN)
-			{
-				toneCount -= 8U; // a glitch (noise): weaken the tone, keep its period
-			}
-			else
-			{
-				toneT = iv;
-				toneCount = ((iv >= 3.0f) && (iv <= 20.0f)) ? 1U : 0U;
-			}
-		}
-		toneSign = sign;
-		toneSince = 0U;
-	}
-	else if ((toneCount >= POCSAG_TONE_MIN) && ((float)toneSince > 3.5f * toneT))
-	{
-		// a half wave of 4 bits or more after a regular tone: the 5 bit run of the sync word (0 11111 00), which starts
-		// 2 bits after the end of the preamble. A single fade (missed crossing) is only 2 bits long.
-		float wait = (float)(scopeFreezeAt - 2U) * toneT - (float)toneSince;
-
-		toneFreezeIn = (wait < 1.0f) ? 1U : (uint16_t)wait;
-		toneEnds++;
-		toneCount = 0U;
-	}
-}
 
 static void corrPush(int16_t raw)
 {
@@ -1013,31 +1088,10 @@ void pocsagRxInit(pocsagRxCallback_t cb)
 	}
 	callback = cb;
 	memset(&stats, 0, sizeof(stats));
-	memset(preAlt, 0, sizeof(preAlt));
-	memset(preCount, 0, sizeof(preCount));
-	memset(prePrev, 0, sizeof(prePrev));
-	scopeSamples = 0U;
-	toneT = 0.0f;
-	toneSince = 0U;
-	toneCount = 0U;
-	toneSign = 0;
-	toneFreezeIn = 0U;
-	toneEnv = 0.0f;
-	toneMax = 0U;
-	toneEnds = 0U;
-	memset(bitLogPos, 0, sizeof(bitLogPos));
-	memset(bitLogVal, 0, sizeof(bitLogVal));
-	memset(bitLogHead, 0, sizeof(bitLogHead));
-	memset(bitLogCount, 0, sizeof(bitLogCount));
-	preSnapshots = 0U;
-	memset(preSnap, 0, sizeof(preSnap));
+	dbgInit();
 	memset(&debugPublished, 0, sizeof(debugPublished));
-	memset(scopeRing, 0, sizeof(scopeRing));
 	memset(dupList, 0, sizeof(dupList));
 	sampleClock = 0U;
-	scopeHead = 0U;
-	scopeMode = POCSAG_SCOPE_LIVE;
-	scopeTrigger = POCSAG_SCOPE_TRIGGER;
 	flexHits = 0U;
 	flexCode = 0U;
 	dbgWindowCount = 0U;
@@ -1076,9 +1130,7 @@ static void debugPublish(void)
 			c->goodBatches = 0U;
 		}
 	}
-	debugPublished.toneMax = toneMax;
-	debugPublished.toneEnds = toneEnds;
-	toneMax = 0U;
+	dbgPublish();
 	debugPublished.flexHits = flexHits;
 	debugPublished.flexCode = flexCode;
 	debugPublished.peak = dbgPeak;
@@ -1102,21 +1154,6 @@ void pocsagRxProcess(const int16_t *samples, uint32_t count, uint32_t stride)
 
 		sampleClock++;
 		debugPublished.samples++;
-		if (scopeMode != POCSAG_SCOPE_FROZEN)
-		{
-			scopeRing[scopeHead] = (int8_t)((raw > 24383) ? 127 : ((raw < -24384) ? -127 : (raw / 192)));
-			scopeHead = ((scopeHead + 1U) % POCSAG_RX_SCOPE_LEN);
-			scopeSamples++;
-			if ((scopeMode == POCSAG_SCOPE_ARMED) && (a > scopeTrigger))
-			{
-				scopeMode = POCSAG_SCOPE_CAPTURING;
-				scopeFill = 0U;
-			}
-			else if ((scopeMode == POCSAG_SCOPE_CAPTURING) && (++scopeFill >= POCSAG_SCOPE_AFTER))
-			{
-				scopeMode = POCSAG_SCOPE_FROZEN;
-			}
-		}
 		if (a > dbgPeak)
 		{
 			dbgPeak = a;
@@ -1124,7 +1161,7 @@ void pocsagRxProcess(const int16_t *samples, uint32_t count, uint32_t stride)
 		dbgSum += raw;
 		dbgAbsSum += a;
 
-		toneTrack(raw);
+		dbgOnSample(raw, a);
 		corrPush(raw);
 		for (uint32_t ch = 0U; ch < POCSAG_CHANNELS; ch++)
 		{
@@ -1142,6 +1179,13 @@ void pocsagRxGetDebug(pocsagRxDebug_t *out)
 {
 	*out = debugPublished;
 }
+
+void pocsagRxGetStats(pocsagRxStats_t *out)
+{
+	*out = stats;
+}
+
+#if POCSAG_RX_DEBUG
 
 int8_t pocsagRxScopeSample(uint32_t index)
 {
@@ -1175,11 +1219,6 @@ uint16_t pocsagRxScopeTriggerLevel(int32_t step)
 uint8_t pocsagRxScopeState(void)
 {
 	return scopeMode;
-}
-
-void pocsagRxGetStats(pocsagRxStats_t *out)
-{
-	*out = stats;
 }
 
 // the last 64 bits a channel sliced (bit 0 of lo is the newest)
@@ -1238,3 +1277,18 @@ void pocsagRxScopeFreezeAfter(uint8_t bits)
 {
 	scopeFreezeAt = (bits < 2U) ? 2U : ((bits > POCSAG_PRE_AFTER) ? POCSAG_PRE_AFTER : bits);
 }
+
+#else
+
+int8_t pocsagRxScopeSample(uint32_t index) { (void)index; return 0; }
+void pocsagRxScopeFreeze(bool freeze) { (void)freeze; }
+void pocsagRxScopeArm(void) { }
+uint16_t pocsagRxScopeTriggerLevel(int32_t step) { (void)step; return 0U; }
+uint8_t pocsagRxScopeState(void) { return POCSAG_SCOPE_LIVE; }
+void pocsagRxBits(uint32_t channel, uint32_t *lo, uint32_t *hi) { (void)channel; *lo = 0U; *hi = 0U; }
+uint8_t pocsagRxPreambleSnapshot(uint32_t channel, uint32_t *lo, uint32_t *hi) { (void)channel; *lo = 0U; *hi = 0U; return 0U; }
+void pocsagRxScopeAutoPreamble(bool on) { (void)on; }
+bool pocsagRxBitLog(uint32_t channel, uint32_t k, uint8_t *age, bool *bit) { (void)channel; (void)k; (void)age; (void)bit; return false; }
+void pocsagRxScopeFreezeAfter(uint8_t bits) { (void)bits; }
+
+#endif
