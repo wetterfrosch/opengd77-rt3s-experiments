@@ -767,6 +767,57 @@ static void testPreambleAt1200(void)
 	CHECK((uint32_t)((v >> 9) & 0xFFFFFFFFULL) == 0x7CD215D8U, "1200 baud: sync word found in the snapshot: %08X", (unsigned)((v >> 9) & 0xFFFFFFFFULL));
 }
 
+// the end of the preamble is also found from the audio alone (zero crossings), at a rate no decoder is built for
+static void testToneEnd(void)
+{
+	static const page_t p = { 1048575U, 3, false, "Tone end" };
+	channel_t ch = cleanChannel(1000.0);
+
+	buildTransmission(&p, 1, -1, -1);
+	modulate(&ch);
+	pocsagRxInit(onMessage);
+	pocsagRxScopeAutoPreamble(true);
+	for (int i = 0; i < audioCount; i += 256)
+	{
+		int n = (audioCount - i) < 256 ? (audioCount - i) : 256;
+		pocsagRxProcess(&audio[i], (uint32_t)n, 1U);
+	}
+	CHECK(pocsagRxScopeState() == POCSAG_SCOPE_FROZEN, "1000 baud: the scope froze at the end of the preamble");
+	// the frozen window: the last preamble bits, then the long run of the sync word (0 11111 00): a half wave of 5 bits
+	int longest = 0, run = 0, edgesBefore = 0;
+	int prev = 0;
+	for (uint32_t i = 0U; i < POCSAG_RX_SCOPE_LEN; i++)
+	{
+		int s = (pocsagRxScopeSample(i) > 0) ? 1 : -1;
+		if ((i > 0U) && (s == prev))
+		{
+			run++;
+		}
+		else
+		{
+			if (run > longest)
+			{
+				longest = run;
+			}
+			if ((i > 0U) && (longest < 10))
+			{
+				edgesBefore++;
+			}
+			run = 1;
+		}
+		prev = s;
+	}
+	if (run > longest)
+	{
+		longest = run;
+	}
+	printf("scope window: longest run %d samples, %d edges before it\n", longest, edgesBefore);
+	CHECK((longest >= 36) && (longest <= 48), "a 5 bit run (40 samples at 1000 baud) is in the window: %d", longest);
+	CHECK(edgesBefore >= 4, "preamble edges before it: %d", edgesBefore);
+	pocsagRxScopeAutoPreamble(false);
+	pocsagRxScopeFreeze(false);
+}
+
 // the bit log under the scope: a clean 512 baud transmission read at 15.6 samples per bit, newest first
 static void testBitLog(void)
 {
@@ -945,6 +996,7 @@ int main(void)
 	testEdgeShape(1500.0, 9000.0);
 	testScopeAutoPreamble();
 	testPreambleAt1200();
+	testToneEnd();
 	testBitLog();
 	testBitHistory();
 	testPreambleSnapshot();
